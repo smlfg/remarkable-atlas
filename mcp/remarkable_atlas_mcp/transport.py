@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 TRANSPORT_CHAIN: list[tuple[str, str]] = [
@@ -11,6 +14,10 @@ TRANSPORT_CHAIN: list[tuple[str, str]] = [
     ("wlan", "remarkable-wlan"),
     ("tailscale", "remarkable-ts"),
 ]
+
+_MODULE_STARTED_AT = (
+    datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+)
 
 ProbeRunner = Callable[[str, float], tuple[bool, str]]
 
@@ -44,13 +51,56 @@ def _default_ssh_probe(host: str, timeout_s: float) -> tuple[bool, str]:
     return False, detail[:500] if detail else "ssh failed"
 
 
+def server_metadata(
+    repo_root: Path | None = None,
+    started_at: str | None = None,
+) -> dict[str, Any]:
+    """Laufzeit- und Git-Metadaten des MCP-Server-Prozesses."""
+    root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
+    meta: dict[str, Any] = {
+        "started_at": started_at or _MODULE_STARTED_AT,
+        "pid": os.getpid(),
+        "git_commit": "unknown",
+        "git_dirty": None,
+    }
+    try:
+        commit_proc = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if commit_proc.returncode == 0:
+            meta["git_commit"] = (commit_proc.stdout or "").strip() or "unknown"
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    try:
+        status_proc = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if status_proc.returncode == 0:
+            meta["git_dirty"] = bool((status_proc.stdout or "").strip())
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    return meta
+
+
 def check_health(
     timeout_s: float = 3.0,
     probe_runner: ProbeRunner | None = None,
+    *,
+    started_at: str | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Prüft usb → wlan → tailscale; erste erreichbare Methode gewinnt."""
     probe = probe_runner or _default_ssh_probe
     fehlgeschlagen: list[dict[str, str]] = []
+    server = server_metadata(repo_root=repo_root, started_at=started_at)
 
     for methode, host in TRANSPORT_CHAIN:
         ok, grund = probe(host, timeout_s)
@@ -60,6 +110,7 @@ def check_health(
                     "transport": methode,
                     "host": host,
                     "reachable": True,
+                    "server": server,
                 },
                 "methode": methode,
                 "fehlgeschlagen": fehlgeschlagen,
@@ -73,6 +124,7 @@ def check_health(
             "transport": None,
             "host": None,
             "reachable": False,
+            "server": server,
         },
         "methode": "none",
         "fehlgeschlagen": fehlgeschlagen,
