@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "frozen_at": "2026-12-18",
+  "count": 18,
+  "pages": [
+    {
+      "id": "01_marketing_bullets",
+      "file": "pages/01_marketing_bullets.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/fd28b1d5-d997-4d58-938f-a8ea25e03108/069f54e1-dd79-4d0d-ad50-d6dd4276efad.rm",
+      "notebook": "Marketing",
+      "primary_content_type": "text",
+      "content_types": [
+        "text"
+      ],
+      "features": [
+        "overscan"
+      ],
+      "visual_note": "Handschriftliche Stichpunktliste zum Thema Marketing.",
+      "sha256": "999f8173b6f613a4be854c95f917e253b6a37f001d580e48310bcb1b1ac67dcc",
+      "bytes": 80074
+    },
+    {
+      "id": "02_architektur_ebenen",
+      "file": "pages/02_architektur_ebenen.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/1c326815-8749-4ab7-b7a5-fe74577b194e/637295ec-2615-4912-99fa-00bd6edc11dd.rm",
+      "notebook": "29.10",
+      "primary_content_type": "text",
+      "content_types": [
+        "text"
+      ],
+      "features": [
+        "overscan"
+      ],
+      "visual_note": "Tabellarische Handschrift-Notizen zu Rechnerarchitektur-Ebenen.",
+      "sha256": "0a68f44aec29967761e5931150a4000da8f435bbab3790def1663cb94b0b7236",
+      "bytes": 157977
+    },
+    {
+      "id": "03_papiercode_python",
+      "file": "pages/03_papiercode_python.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/ee8919ed-2108-4018-8705-2f7e55b7403c/0bc1641e-7d66-49fb-81e4-a2992f46d378.rm",
+      "notebook": "Papiercode",
+      "primary_content_type": "text",
+      "content_types": [
+        "text"
+      ],
+      "features": [
+        "scrolled",
+        "overscan"
+      ],
+      "visual_note": "Handschriftlicher Python-Code (if/else, Modulo, Einrückungsklammern).",
+      "sha256": "d31d409ec244dd0a56a7948ace720bbc76aca5d67798d8bf84339daa25bb0b97",
+      "bytes": 141132
+    },
+    {
+      "id": "04_bwl_scrolled_overscan",
+      "file": "pages/04_bwl_scrolled_overscan.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/underline/local-evidence/pages/4042f273-4f8e-4fb6-ac19-01d4d369785f_c2ff3f2f-35a4-48d4-890c-835f8d4eb4de.rm",
+      "notebook": "Bwl",
+      "primary_content_type": "text",
+      "content_types": [
+        "text",
+        "math"
+      ],
+      "features": [
+        "scrolled",
+        "overscan",
+        "underline_ref"
+      ],
+      "visual_note": "Gescrollte BWL-Notizen mit Overscan (x < 0, y > 2160) und Produktivitätsformel.",
+      "sha256": "d15042eb0c80266af5b159f6af1001891236dbba0a17ef1f36a52053d6e540e8",
+      "bytes": 242683
+    },
+    {
+      "id": "05_pur_typed_math",
+      "file": "pages/05_pur_typed_math.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/pur/device/out-page.rm",
+      "notebook": "Pur",
+      "primary_content_type": "math",
+      "content_types": [
+        "math",
+        "text"
+      ],
+      "features": [
+        "typed_text"
+      ],
+      "visual_note": "Algebra-Gleichung (3+3x)^2 mit eingebettetem RootTextBlock.",
+      "sha256": "ebbd1e0d5cd4c99766865bfcbfec32a8ecac352487d83166643621f4cd38f3f7",
+      "bytes": 12062
+    },
+    {
+      "id": "06_lernen_multi_color",
+      "file": "pages/06_lernen_multi_color.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/98015acf-74d0-4a11-bbca-b4a366f60bdf/302e5088-5ce1-4802-b47f-40a512b21bea.rm",
+      "notebook": "Lernen",
+      "primary_content_type": "math",
+      "content_types": [
+        "math",
+        "text"
+      ],
+      "features": [
+        "scrolled",
+        "overscan",
+        "multi_layer",
+        "multi_color"
+      ],
+      "visual_note": "Gescrollte Gleichungsumformung mit roten/blauen Korrektur-Annotationen.",
+      "sha256": "bd79d270faa91bfc8e7a79d41f1723441bc0b9eecd085d915ab35546f1256267",
+      "bytes": 175752
+    },
+    {
+      "id": "07_bwl_rechnung_haken",
+      "file": "pages/07_bwl_rechnung_haken.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/6a8a24cd-184f-4cd9-bf83-859aceabcd1f/4044f183-9a6a-4245-a6dd-7e55014f7162.rm",
+      "notebook": "1111",
+      "primary_content_type": "math",
+      "content_types": [
+        "math",
+        "text"
+      ],
+      "features": [
+        "scrolled",
+        "multi_color"
+      ],
+      "visual_note": "Wirtschaftlichkeitsrechnung mit grünen Haken, grünem Kreis und rotem X.",
+      "sha256": "b2d5251b93314a82083e229a4ab7669cd1ea33862701430735b87ee7fec0da48",
+      "bytes": 289295
+    },
+    {
+      "id": "08_urgent_querformat",
+      "file": "pages/08_urgent_querformat.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/urgent-Math-help/fixtures/old/05_querformat_90grad.rm",
+      "notebook": "urgent-Math-help",
+      "primary_content_type": "math",
+      "content_types": [
+        "math",
+        "text"
+      ],
+      "features": [
+        "multi_layer",
+        "landscape_90deg"
+      ],
+      "visual_note": "Um 90 Grad gedrehte Potenzaufgabe x^2 * x^2 = x^3 mit Agent-Text.",
+      "sha256": "388470858cf28a4e3bece35f430ff753ff4bc286408ecb413a601b3d90044058",
+      "bytes": 17808
+    },
+    {
+      "id": "09_ceasar_flowchart",
+      "file": "pages/09_ceasar_flowchart.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/94b97662-e8c0-480a-a243-a7a7aa6f3042/2d86104c-5a1e-4097-9ab3-48bcd779b585.rm",
+      "notebook": "Ceasar",
+      "primary_content_type": "graph",
+      "content_types": [
+        "graph"
+      ],
+      "features": [],
+      "visual_note": "Algorithmisches Flussdiagramm zur Caesar-Verschlüsselung mit Rücksprungpfeilen.",
+      "sha256": "11997a3737044eb6c00ed77e212febed0e3535b8be8420fc68f57d4cfdd6e856",
+      "bytes": 41668
+    },
+    {
+      "id": "10_arpanet_sender_empfaenger",
+      "file": "pages/10_arpanet_sender_empfaenger.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/8b9c7467-3b0a-427c-b091-78c74d4bfc36/3b27a2dc-1ecb-4472-ab79-7eb7e09df246.rm",
+      "notebook": "0711",
+      "primary_content_type": "graph",
+      "content_types": [
+        "graph",
+        "text"
+      ],
+      "features": [],
+      "visual_note": "Gerichteter Kommunikationsgraph Sender -> Codierung -> Kanal <- Decoder <- Empfänger.",
+      "sha256": "a26d2433c3917bc446ca61490513e0d8906f9e28136c4d1c7907807cc3dea15f",
+      "bytes": 47147
+    },
+    {
+      "id": "11_nn_entscheidungsgrenzen",
+      "file": "pages/11_nn_entscheidungsgrenzen.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/294d7aca-dfe6-43a7-9b3d-96418fb3f086/721e4d4f-eb0a-476b-a90d-4707f79977ce.rm",
+      "notebook": "10.11",
+      "primary_content_type": "graph",
+      "content_types": [
+        "graph",
+        "text"
+      ],
+      "features": [],
+      "visual_note": "2-3-1-Neuronales-Netz-Graph plus Schlagworte Lernfunktion/Epochen/Lernrate.",
+      "sha256": "a5b32c669dec1009b1e9a61c823c228b0631987d557f373aab6d0e72c9cb77a1",
+      "bytes": 35719
+    },
+    {
+      "id": "12_ml_loop_cycles",
+      "file": "pages/12_ml_loop_cycles.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/339606e2-729d-40da-87e2-94f91b42b175/3ad38d95-f91b-4300-8826-0abe01a089b4.rm",
+      "notebook": "David sauerwein ml code",
+      "primary_content_type": "graph",
+      "content_types": [
+        "graph"
+      ],
+      "features": [
+        "overscan"
+      ],
+      "visual_note": "Zwei zyklische Prozessgraphen (ML-Lifecycle und Whack-a-Mole-Fix-Schleife).",
+      "sha256": "d441f0a45ab2126458ae173697d7496565a1d3399952bfa804a556365c8bee22",
+      "bytes": 59175
+    },
+    {
+      "id": "13_ml_accuracy_axes",
+      "file": "pages/13_ml_accuracy_axes.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/294d7aca-dfe6-43a7-9b3d-96418fb3f086/8ab0407f-690f-45ea-99ee-487a8a1dfcdd.rm",
+      "notebook": "10.11",
+      "primary_content_type": "coordinate_system",
+      "content_types": [
+        "text",
+        "coordinate_system",
+        "math"
+      ],
+      "features": [
+        "multi_region",
+        "overscan",
+        "metadata_regions"
+      ],
+      "region_specs": [
+        {
+          "metadata_ref": "slot_intro_text",
+          "content_type": "text",
+          "bbox": {
+            "x0": -200,
+            "y0": 0,
+            "x1": 1800,
+            "y1": 270
+          },
+          "label": "Überschrift"
+        },
+        {
+          "metadata_ref": "slot_axes_plot",
+          "content_type": "coordinate_system",
+          "bbox": {
+            "x0": -200,
+            "y0": 270,
+            "x1": 1800,
+            "y1": 1650
+          },
+          "label": "Interpretierbarkeit vs. Accuracy + Regression"
+        },
+        {
+          "metadata_ref": "slot_poly_matrix",
+          "content_type": "math",
+          "bbox": {
+            "x0": -200,
+            "y0": 1650,
+            "x1": 1800,
+            "y1": 2200
+          },
+          "label": "Polynom & Matrixgleichung"
+        }
+      ],
+      "visual_note": "Dreiteilige Seite: Textkopf, XY-Koordinatensystem + Regressionsgerade, Matrixgleichung.",
+      "sha256": "8e9f487b19b5d6cb73efd2d9fe3c68368d8e3f3e72ad36d67b99390e22c07e1f",
+      "bytes": 112305
+    },
+    {
+      "id": "14_knn_lazy_learning_axes",
+      "file": "pages/14_knn_lazy_learning_axes.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/294d7aca-dfe6-43a7-9b3d-96418fb3f086/eceb3f6c-c549-43c4-b04e-e0b4b175b0f3.rm",
+      "notebook": "10.11",
+      "primary_content_type": "coordinate_system",
+      "content_types": [
+        "coordinate_system",
+        "text"
+      ],
+      "features": [
+        "multi_region",
+        "shared_strokes",
+        "metadata_regions"
+      ],
+      "region_specs": [
+        {
+          "metadata_ref": "slot_knn_header",
+          "content_type": "text",
+          "bbox": {
+            "x0": 0,
+            "y0": 0,
+            "x1": 1620,
+            "y1": 240
+          },
+          "label": "Titel Lazy Learning"
+        },
+        {
+          "metadata_ref": "slot_knn_axes",
+          "content_type": "coordinate_system",
+          "bbox": {
+            "x0": 0,
+            "y0": 150,
+            "x1": 1620,
+            "y1": 920
+          },
+          "label": "KNN-Koordinatensystem (überlappt mit Titel)"
+        },
+        {
+          "metadata_ref": "slot_knn_footer",
+          "content_type": "text",
+          "bbox": {
+            "x0": 0,
+            "y0": 930,
+            "x1": 1620,
+            "y1": 1620
+          },
+          "label": "Online-Learning-Notiz"
+        }
+      ],
+      "visual_note": "XY-Koordinatensystem für k-NN-Cluster; obere Beschriftung teilt Striche mit Koordinaten-Region.",
+      "sha256": "56477a8143fca043917081a89b061287b11f1553f5439e5a874e0438f721bade",
+      "bytes": 35389
+    },
+    {
+      "id": "16_reelle_features_scatter",
+      "file": "pages/16_reelle_features_scatter.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/294d7aca-dfe6-43a7-9b3d-96418fb3f086/323bea17-63dc-4c92-a6c9-3af3436d5964.rm",
+      "notebook": "10.11",
+      "primary_content_type": "coordinate_system",
+      "content_types": [
+        "coordinate_system",
+        "text"
+      ],
+      "features": [
+        "scrolled"
+      ],
+      "visual_note": "Feature-Punkteverteilung + Notizen zu Entscheidungsbaum-Rechteckclustern.",
+      "sha256": "2c60b00bf324d60eb91338c1a1291f6feb7a62ce4c51d55b4f6d5a31fcb5c73f",
+      "bytes": 81371
+    },
+    {
+      "id": "17_underline_real_x",
+      "file": "pages/17_underline_real_x.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/underline/local-evidence/page-d356bb18.rm",
+      "notebook": "underline-evidence",
+      "primary_content_type": "sketch",
+      "content_types": [
+        "sketch",
+        "text"
+      ],
+      "features": [
+        "multi_layer",
+        "underline_ref"
+      ],
+      "visual_note": "Kalibrierungs-X mit Eckmarkern, Handschrift und Underline-Agent-Layer.",
+      "sha256": "b6aa9c7659027245b6a88b891e4194a85d1e34a46ab8d41347d602e6c2bf24d8",
+      "bytes": 50440
+    },
+    {
+      "id": "18_rm_agent_webui_wireframe",
+      "file": "pages/18_rm_agent_webui_wireframe.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/1709a5b9-20f8-4886-b3ca-4447007a726f/1f5a1bd8-b010-4506-bfaf-5406f45a0f06.rm",
+      "notebook": "Remarkabale AgentcProjekt",
+      "primary_content_type": "sketch",
+      "content_types": [
+        "sketch"
+      ],
+      "features": [
+        "overscan"
+      ],
+      "visual_note": "UI-Wireframe-Skizze 'RM Agent Web UI' mit Boxen und Bedienelementen.",
+      "sha256": "222675070b5ba6ed6aca6a1a45696ae774c9837b8f9ae0c5995d5ad727c6d2ef",
+      "bytes": 124015
+    },
+    {
+      "id": "20_neumann_architektur_skizze",
+      "file": "pages/20_neumann_architektur_skizze.rm",
+      "source": "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline/data/real_corpus/rm/9093aa52-96a4-41e2-b538-e1a2573653ec/4a3727c2-a251-438e-b8fd-5b8276cfa14b.rm",
+      "notebook": "Grundlagen Informatk",
+      "primary_content_type": "sketch",
+      "content_types": [
+        "sketch",
+        "graph"
+      ],
+      "features": [
+        "scrolled",
+        "overscan"
+      ],
+      "visual_note": "Architektur-Skizze des Von-Neumann-Rechners (Speicher, Steuerwerk, Rechenwerk, Bus).",
+      "sha256": "5d04549c27b8bce590b843faac4f3e7a2eb3bb75e3c773cc2f5e229c50f3f01b",
+      "bytes": 149680
+    }
+  ]
+}
