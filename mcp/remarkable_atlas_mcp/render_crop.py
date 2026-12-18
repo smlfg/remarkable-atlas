@@ -95,6 +95,39 @@ def _empty_ergebnis() -> dict[str, Any]:
     }
 
 
+def _draw_line_indices(
+    draw: ImageDraw.ImageDraw,
+    page: Any,
+    *,
+    dx: float,
+    dy: float,
+    scale: float,
+    only_line: Any | None,
+) -> int:
+    """Zeilennummern am linken Rand, analog underline_agent.render.render_indexed."""
+    from PIL import ImageFont
+
+    font = ImageFont.load_default()
+    lines = page.all_lines()
+    if only_line is not None and getattr(only_line, "level", None) == "line":
+        element = getattr(only_line, "element", None)
+        if element is not None:
+            lines = [element]
+    count = 0
+    for line in lines:
+        box = getattr(line, "bbox", None)
+        if box is None:
+            continue
+        cy = ((box.y0 + box.y1) / 2 - dy) * scale
+        x_paper = (box.x0 - dx) * scale
+        label = str(line.index)
+        if x_paper < 34:
+            draw.rectangle([0, cy - 13, 32, cy + 13], fill="white")
+        draw.text((4, cy - 11), label, fill=(0, 0, 190), font=font)
+        count += 1
+    return count
+
+
 def _render_crop_image(
     page: Any,
     resolved: Any,
@@ -102,6 +135,7 @@ def _render_crop_image(
     scale: float,
     pad: float,
     mono: bool,
+    indexed: bool = False,
 ) -> tuple[bytes, dict[str, Any]]:
     level = resolved.level
     bbox = resolved.bbox
@@ -121,14 +155,17 @@ def _render_crop_image(
             strokes = [by_id[sid] for sid in stroke_ids if sid in by_id]
         else:
             strokes = _strokes_intersecting(page, x0, y0, x1, y1, pad)
-        width = max(1, int((x1 - x0 + 2 * pad) * scale))
-        height = max(1, int((y1 - y0 + 2 * pad) * scale))
-        dx, dy = x0 - pad, y0 - pad
+        frame = ra.content_frame(strokes, (x0, y0, x1, y1), pad)
+        dx, dy = frame[0], frame[1]
+        width = max(1, int(round((frame[2] - frame[0]) * scale)))
+        height = max(1, int(round((frame[3] - frame[1]) * scale)))
         target_bbox = [x0, y0, x1, y1]
 
     img = Image.new("RGB", (width, height), "white")
     draw = ImageDraw.Draw(img)
     ra._draw_strokes(draw, strokes, dx=dx, dy=dy, scale=scale, mono=mono)
+    if indexed:
+        _draw_line_indices(draw, page, dx=dx, dy=dy, scale=scale, only_line=resolved if level != "page" else None)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -137,6 +174,8 @@ def _render_crop_image(
         "height_px": height,
         "target_bbox": target_bbox,
         "stroke_count": len(strokes),
+        "crop_frame": [dx, dy, dx + (width / scale if scale else width), dy + (height / scale if scale else height)],
+        "indexed_applied": bool(indexed),
     }
     return buf.getvalue(), meta
 
@@ -151,6 +190,7 @@ def render_crop_impl(
     mono: bool = True,
     page_uuid: str | None = None,
     include_base64: bool = False,
+    indexed: bool = False,
 ) -> dict[str, Any]:
     fehlgeschlagen: list[dict[str, str]] = []
     import canonical_model as cm
@@ -168,7 +208,9 @@ def render_crop_impl(
     page = ra.ensure_page_lines(page)
 
     try:
-        parsed = _parse_target(cm, target)
+        from remarkable_atlas_mcp.target_resolve import parse_and_resolve
+
+        parsed, _target_metrics = parse_and_resolve(page, target)
     except Exception as exc:
         fehlgeschlagen.append({"methode": "target", "grund": str(exc)})
         return {
@@ -196,7 +238,7 @@ def render_crop_impl(
 
     try:
         png_bytes, meta = _render_crop_image(
-            page, resolved, scale=scale, pad=pad, mono=mono
+            page, resolved, scale=scale, pad=pad, mono=mono, indexed=indexed,
         )
     except Exception as exc:
         fehlgeschlagen.append({"methode": "render", "grund": str(exc)})
@@ -222,6 +264,8 @@ def render_crop_impl(
             "target_bbox": meta["target_bbox"],
             "stroke_count": meta["stroke_count"],
             "base64_png": b64,
+            "crop_frame": meta.get("crop_frame"),
+            "indexed_applied": bool(meta.get("indexed_applied")),
         },
         "methode": "render_crop",
         "fehlgeschlagen": fehlgeschlagen,

@@ -120,11 +120,14 @@ def test_judge_import_retries_only_after_failure(monkeypatch):
                 raise ImportError("first")
             module.judge = "cached"
 
-    class _Spec:
-        loader = _Loader()
+    import importlib.machinery
 
     monkeypatch.setattr(ta, "_append", lambda _path: None)
-    monkeypatch.setattr(ta.importlib.util, "spec_from_file_location", lambda *_a, **_k: _Spec())
+    monkeypatch.setattr(
+        ta.importlib.util,
+        "spec_from_file_location",
+        lambda *_a, **_k: importlib.machinery.ModuleSpec("judge", _Loader()),
+    )
     try:
         ta._import_judge()
     except ImportError:

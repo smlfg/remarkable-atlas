@@ -48,6 +48,7 @@ _VLM_TEXT_PROMPT = (
 _VLM_MATH_PROMPT = (
     "Transcribe the mathematical notation in this image. Output only the formula or equation."
 )
+_FORMULA_SIDECAR: dict[str, dict[str, Any]] = {}
 
 
 @dataclass(frozen=True)
@@ -316,7 +317,7 @@ def _run_apple_vision(png_path: Path, timeout_s: float, _mode: str) -> tuple[str
             err = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(err or f"vision_ocr exit {proc.returncode}")
         text = (proc.stdout or "").strip()
-        return text, 0.85 if text else 0.0
+        return text, None
 
     return _run_with_timeout(_call, timeout_s)
 
@@ -331,7 +332,7 @@ def _run_tesseract(png_path: Path, timeout_s: float, _mode: str) -> tuple[str, f
             err = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(err or f"tesseract exit {proc.returncode}")
         text = (proc.stdout or "").strip()
-        return text, 0.75 if text else 0.0
+        return text, None
 
     return _run_with_timeout(_call, timeout_s)
 
@@ -358,9 +359,12 @@ def _run_texteller_formula(png_path: Path, timeout_s: float, _mode: str) -> tupl
             raise RuntimeError(err or f"texteller_formula exit {proc.returncode}")
         data = json.loads(proc.stdout.strip().splitlines()[-1])
         latex = str(data.get("latex") or "").strip()
-        uncertain = bool(data.get("uncertain"))
-        conf = 0.72 if latex and not uncertain else (0.55 if latex else 0.0)
-        return latex, conf
+        _FORMULA_SIDECAR[str(png_path)] = {
+            "uncertain": bool(data.get("uncertain")),
+            "alt": data.get("alt"),
+            "repair": data.get("repair"),
+        }
+        return latex, None
 
     return _run_with_timeout(_call, timeout_s)
 
@@ -434,8 +438,7 @@ def _run_ollama(
             text = re.sub(r"^\s*\$\$|\$\$\s*$", "", _extract_ollama_text(payload)).strip()
         else:
             text = _extract_ollama_text(payload)
-        conf = 0.78 if text else 0.0
-        return text, conf
+        return text, None
 
     return _run_with_timeout(_call, timeout_s)
 
@@ -466,10 +469,10 @@ def _resolve_runner(
             out = hook(p, timeout_s) if _hook_arity(hook) == 2 else hook(p, timeout_s, mode)
             if isinstance(out, tuple):
                 txt = str(out[0] or "").strip()
-                conf = float(out[1]) if len(out) > 1 else (0.8 if txt else 0.0)
+                conf = float(out[1]) if len(out) > 1 and out[1] is not None else None
                 return txt, conf
             txt = str(out or "").strip()
-            return txt, 0.8 if txt else 0.0
+            return txt, None
 
         return spec, _wrapped
     return spec, _default_runner(spec)
@@ -498,7 +501,7 @@ def run_single_ocr(
         spec, runner = _resolve_runner(engine, backend_overrides)
         text, raw_conf = runner(path, timeout_s, mode)
         duration_ms = (time.perf_counter() - t0) * 1000.0
-        conf = score_ocr_confidence(text, raw_conf)
+        conf = None if raw_conf is None else max(0.0, min(1.0, float(raw_conf)))
         return cm.OcrAttempt(
             engine=engine,
             source=spec.source,
@@ -515,7 +518,7 @@ def run_single_ocr(
             engine=engine,
             source=source,
             text="",
-            confidence=0.0,
+            confidence=None,
             duration_ms=duration_ms,
             error=str(exc),
         )
@@ -549,39 +552,28 @@ def render_bbox_crop(
     scale: float = 2.0,
     pad: float = 25.0,
 ) -> bytes:
-    """PNG-Ausschnitt für eine beliebige Bounding-Box."""
+    """PNG-Ausschnitt: Vereinigung der getroffenen Striche plus pad."""
+    from remarkable_atlas_mcp.read_adapter import render_strokes_png
+
     x0, y0, x1, y1 = bbox.x0, bbox.y0, bbox.x1, bbox.y1
     strokes: list[Any] = []
-    for s in page.strokes:
-        if s.author != "user":
+    for stroke in page.strokes:
+        if stroke.author != "user":
             continue
         if any(
-            x0 - pad <= float(p[0]) <= x1 + pad and y0 - pad <= float(p[1]) <= y1 + pad
-            for p in s.points
+            x0 - pad <= float(point[0]) <= x1 + pad and y0 - pad <= float(point[1]) <= y1 + pad
+            for point in stroke.points
         ):
-            strokes.append(s)
+            strokes.append(stroke)
     if not strokes:
         return b""
-    width = max(1, int((x1 - x0 + 2 * pad) * scale))
-    height = max(1, int((y1 - y0 + 2 * pad) * scale))
-    img = Image.new("RGB", (width, height), "white")
-    draw = ImageDraw.Draw(img)
-    mono = []
-    for s in strokes:
-        mono.append(
-            type(s)(
-                id=s.id,
-                points=s.points,
-                color=s.color,
-                width_px=max(1.5, float(getattr(s, "width_px", 3.0))),
-                layer=s.layer,
-                author=s.author,
-            )
-        )
-    _draw_strokes(draw, mono, dx=x0 - pad, dy=y0 - pad, scale=scale)
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    return buf.getvalue()
+    return render_strokes_png(
+        strokes,
+        fallback=(x0, y0, x1, y1),
+        scale=scale,
+        pad=pad,
+        mono=True,
+    )
 
 
 def _parse_target_dict(target: dict[str, Any]) -> Any:
@@ -638,13 +630,18 @@ def ocr_target_impl(
     timeout_s: float = 45.0,
     backend_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from remarkable_atlas_mcp.read_adapter import ensure_page_lines, render_line_crop
+    from remarkable_atlas_mcp.read_adapter import (
+        ensure_page_lines,
+        preprocess_ocr_png,
+        render_line_crop,
+    )
+    from remarkable_atlas_mcp.target_resolve import parse_and_resolve
 
     cm = _load_canonical()
     try:
         page = cm.from_rm_file(str(rm_path), page_uuid=page_uuid)
         page = ensure_page_lines(page)
-        tgt = _parse_target_dict(target)
+        tgt, _target_metrics = parse_and_resolve(page, target)
         resolved = page.resolve(tgt)
         resolved_mode = _resolve_mode(page, resolved, mode)
         if resolved.level == "line" and getattr(resolved, "element", None) is not None:
@@ -656,7 +653,7 @@ def ocr_target_impl(
                 engine=engine,
                 source=_ENGINE_BY_ID.get(engine, OCR_ENGINES[0]).source,
                 text="",
-                confidence=0.0,
+                confidence=None,
                 duration_ms=0.0,
                 error="Leerer PNG-Ausschnitt (keine Striche im Ziel)",
             )
@@ -670,6 +667,12 @@ def ocr_target_impl(
                 "methode": "error",
                 "fehlgeschlagen": [{"methode": engine, "grund": attempt.error or "leer"}],
             }
+        if engine in {"glm_ocr", "texteller_formula"} or resolved_mode == "math":
+            png_bytes = preprocess_ocr_png(
+                png_bytes,
+                ink_crop=True,
+                formula_height=128,
+            )
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
             tf.write(png_bytes)
             png_path = Path(tf.name)
@@ -701,7 +704,7 @@ def ocr_target_impl(
             engine=engine,
             source=spec.source if spec else "ocr",
             text="",
-            confidence=0.0,
+            confidence=None,
             duration_ms=0.0,
             error=str(exc),
         )

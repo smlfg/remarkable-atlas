@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 from datetime import datetime, timezone
+import hashlib
 import json
 import dataclasses
 import io
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
@@ -80,6 +83,232 @@ Reihenfolge, wenn eine Zeile gelesen werden soll:
 """
 
 _canonical: Any | None = None
+_READ_CACHE_MAX = 32
+_READ_STATE_CACHE: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+_CLEARANCE_HINT = "Zeilenabstand durch vorhandene Tinte belegt (kein Speicherplatzproblem)"
+
+
+def _file_sha256(path: str | Path) -> str | None:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _cache_read_state(
+    rm_path: str | Path,
+    page: Any,
+    elements: list[dict[str, Any]] | None = None,
+) -> None:
+    digest = _file_sha256(rm_path)
+    if not digest:
+        return
+    key = (str(Path(rm_path).resolve()), digest)
+    texts_by_id: dict[str, str] = {}
+    texts_by_index: dict[int, str] = {}
+    uncertain_by_id: dict[str, bool] = {}
+    uncertain_by_index: dict[int, bool] = {}
+    agreed_by_id: dict[str, bool] = {}
+    agreed_by_index: dict[int, bool] = {}
+
+    if page is not None and hasattr(page, "all_lines"):
+        for ln in page.all_lines():
+            lid = str(ln.id)
+            lidx = int(ln.index)
+            text = str(getattr(ln, "text", "") or "")
+            if text:
+                texts_by_id[lid] = text
+                texts_by_index[lidx] = text
+            agreed = bool(getattr(ln, "agreed", False))
+            agreed_by_id[lid] = agreed
+            agreed_by_index[lidx] = agreed
+            if getattr(ln, "unreadable", False):
+                uncertain_by_id[lid] = True
+                uncertain_by_index[lidx] = True
+
+    for el in elements or []:
+        lid = el.get("id")
+        lidx = el.get("index")
+        text = str(el.get("text") or "")
+        if lid is not None:
+            slid = str(lid)
+            if text:
+                texts_by_id[slid] = text
+            if "uncertain" in el:
+                uncertain_by_id[slid] = bool(el["uncertain"])
+            if "agreed" in el:
+                agreed_by_id[slid] = bool(el["agreed"])
+        if lidx is not None:
+            ilidx = int(lidx)
+            if text:
+                texts_by_index[ilidx] = text
+            if "uncertain" in el:
+                uncertain_by_index[ilidx] = bool(el["uncertain"])
+            if "agreed" in el:
+                agreed_by_index[ilidx] = bool(el["agreed"])
+
+    entry = {
+        "line_texts_by_id": texts_by_id,
+        "line_texts_by_index": texts_by_index,
+        "line_uncertain_by_id": uncertain_by_id,
+        "line_uncertain_by_index": uncertain_by_index,
+        "line_agreed_by_id": agreed_by_id,
+        "line_agreed_by_index": agreed_by_index,
+    }
+    _READ_STATE_CACHE.pop(key, None)
+    _READ_STATE_CACHE[key] = entry
+    while len(_READ_STATE_CACHE) > _READ_CACHE_MAX:
+        _READ_STATE_CACHE.popitem(last=False)
+
+
+def _get_cached_read_state(rm_path: str | Path) -> dict[str, Any] | None:
+    digest = _file_sha256(rm_path)
+    if not digest:
+        return None
+    key = (str(Path(rm_path).resolve()), digest)
+    entry = _READ_STATE_CACHE.get(key)
+    if entry is not None:
+        _READ_STATE_CACHE.move_to_end(key)
+    return entry
+
+
+def _hydrate_page_from_cache(page: Any, cached: dict[str, Any] | None) -> None:
+    if not cached or page is None or not hasattr(page, "all_lines"):
+        return
+    texts_by_id = cached.get("line_texts_by_id") or {}
+    texts_by_index = cached.get("line_texts_by_index") or {}
+    agreed_by_id = cached.get("line_agreed_by_id") or {}
+    agreed_by_index = cached.get("line_agreed_by_index") or {}
+    for ln in page.all_lines():
+        lid = str(ln.id)
+        lidx = int(ln.index)
+        if not str(getattr(ln, "text", "") or "").strip():
+            cached_text = texts_by_id.get(lid) or texts_by_index.get(lidx)
+            if cached_text:
+                ln.text = cached_text
+        if lid in agreed_by_id:
+            ln.agreed = bool(agreed_by_id[lid])
+        elif lidx in agreed_by_index:
+            ln.agreed = bool(agreed_by_index[lidx])
+
+
+def _geometry_shell(decision_reason: str, **extra: Any) -> dict[str, Any]:
+    metrics: dict[str, Any] = {
+        "fraction": None,
+        "step_down": None,
+        "pad_x": None,
+        "pad_y": None,
+        "min_clearance": None,
+        "decision_reason": decision_reason,
+        "iou": None,
+        "coverage": None,
+    }
+    metrics.update(extra)
+    return metrics
+
+
+def _bbox_of_points(points: list[Any]) -> list[float] | None:
+    if not points:
+        return None
+    xs = [float(point[0]) for point in points]
+    ys = [float(point[1]) for point in points]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _iou(a: list[float] | None, b: list[float] | None) -> float | None:
+    if not a or not b:
+        return None
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1, iy1 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+    union = area_a + area_b - inter
+    if union <= 0:
+        return 0.0
+    return inter / union
+
+
+def _coverage(stroke_box: list[float] | None, line_box: list[float] | None) -> float | None:
+    if not stroke_box or not line_box:
+        return None
+    line_area = max(0.0, line_box[2] - line_box[0]) * max(0.0, line_box[3] - line_box[1])
+    if line_area <= 0:
+        return None
+    ix0, iy0 = max(stroke_box[0], line_box[0]), max(stroke_box[1], line_box[1])
+    ix1, iy1 = min(stroke_box[2], line_box[2]), min(stroke_box[3], line_box[3])
+    inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+    return inter / line_area
+
+
+def _complete_annotation_metrics(
+    raw_metrics: Any,
+    strokes: list[Any],
+    reason: Any,
+    skipped: Any,
+    *,
+    target_bbox: list[float] | None = None,
+) -> dict[str, Any]:
+    base_reason = str(reason or ("clearance_ok" if strokes else "no_free_space"))
+    metrics = _geometry_shell(base_reason)
+    if isinstance(raw_metrics, dict):
+        for key, value in raw_metrics.items():
+            if value is not None or key not in metrics:
+                metrics[key] = value
+    elif isinstance(raw_metrics, list):
+        metrics["decisions"] = raw_metrics
+        if raw_metrics and isinstance(raw_metrics[0], dict):
+            first = raw_metrics[0]
+            for key in ("fraction", "step_down", "pad_x", "pad_y", "min_clearance"):
+                if metrics.get(key) is None and first.get(key) is not None:
+                    metrics[key] = first[key]
+            if metrics.get("step_down") is None and first.get("step") is not None:
+                metrics["step_down"] = first["step"]
+    if metrics.get("step_down") is None and metrics.get("step") is not None:
+        metrics["step_down"] = metrics["step"]
+    if strokes and target_bbox:
+        stroke_box = _bbox_of_points(strokes[0].get("points") or [])
+        if metrics.get("iou") is None:
+            metrics["iou"] = _iou(stroke_box, target_bbox)
+        if metrics.get("coverage") is None:
+            metrics["coverage"] = _coverage(stroke_box, target_bbox)
+    metrics["reason"] = reason
+    metrics["skipped"] = list(skipped) if isinstance(skipped, list) else []
+    if reason:
+        metrics["decision_reason"] = str(reason)
+    elif not metrics.get("decision_reason"):
+        metrics["decision_reason"] = "clearance_ok" if strokes else "no_free_space"
+    if not strokes:
+        decision = str(metrics.get("decision_reason") or reason or "")
+        if decision == "no_free_space" or "clearance" in decision:
+            metrics["hint"] = _CLEARANCE_HINT
+    return metrics
+
+
+def _render_preview_safe(
+    page: Any,
+    strokes: list[dict[str, Any]],
+    *,
+    preview_png_path: str | None = None,
+    output_rm_path: str | None = None,
+    cache_dir: str | None = None,
+) -> tuple[str | None, list[dict[str, str]]]:
+    if page is None:
+        return None, []
+    from remarkable_atlas_mcp.underline_fix import render_annotation_preview
+
+    if preview_png_path:
+        target_preview = Path(preview_png_path)
+    elif output_rm_path:
+        target_preview = Path(output_rm_path).with_suffix(".preview.png")
+    elif cache_dir:
+        target_preview = Path(cache_dir) / "annotate_preview.png"
+    else:
+        target_preview = Path(tempfile.gettempdir()) / "remarkable_atlas_preview.png"
+    try:
+        return render_annotation_preview(page, strokes, target_preview), []
+    except Exception as exc:  # noqa: BLE001
+        return None, [{"methode": "preview_png", "grund": str(exc)}]
 
 
 def _repo_on_path() -> None:
@@ -312,8 +541,12 @@ def read_page_impl(
     strategies: list[str] | None = None,
     timeout_s: float = 30.0,
     include_strokes: bool = False,
-    ocr_mode: Literal["consensus", "fast", "none"] = "consensus",
+    ocr_mode: Literal["consensus", "fast", "none"] = "fast",
     min_agreement: float = 0.80,
+    summary: bool = True,
+    run_dir: str | None = None,
+    image_scale: float = 0.5,
+    tutor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     fehlgeschlagen: list[dict[str, str]] = []
     try:
@@ -329,6 +562,7 @@ def read_page_impl(
             page_uuid=page_uuid,
             cache_dir=cache_dir,
         )
+        _cache_read_state(rm_path, page)
         text = "\n".join(ln.text for ln in page.all_lines() if ln.text)
         return {
             "ergebnis": {
@@ -351,16 +585,24 @@ def read_page_impl(
         include_strokes=include_strokes,
         ocr_mode=ocr_mode,
         min_agreement=min_agreement,
+        summary=summary,
+        run_dir=run_dir,
+        image_scale=image_scale,
+        tutor=tutor,
     )
-    return {
-        "ergebnis": {
-            "page": result["ergebnis"]["page"],
-            "text": result["ergebnis"]["text"],
-            "png_path": result["ergebnis"]["png_path"],
-        },
+    ergebnis = dict(result["ergebnis"])
+    _cache_read_state(rm_path, result.get("page"), ergebnis.get("elements"))
+    metrics = dict(ergebnis.get("metrics") or result.get("metrics") or {})
+    ergebnis["metrics"] = metrics
+    out: dict[str, Any] = {
+        "ergebnis": ergebnis,
         "methode": result.get("methode", "read_adapter"),
         "fehlgeschlagen": list(result.get("fehlgeschlagen") or []) + fehlgeschlagen,
+        "metrics": metrics,
     }
+    if "tutor" in result:
+        out["tutor"] = result["tutor"]
+    return out
 
 
 def _plan_underline(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any], str]:
@@ -419,46 +661,30 @@ def annotate_page_impl(
     cache_dir: str | None = None,
     gap_px: float = 12.0,
     preview_png_path: str | None = None,
+    allow_uncertain: bool = False,
 ) -> dict[str, Any]:
     cm = _load_canonical()
     fehlgeschlagen: list[dict[str, str]] = []
 
     if delivery != "file":
+        from remarkable_atlas_mcp.delivery_policy import reject_live_inject
+
+        rejected = reject_live_inject(
+            dry_run=dry_run,
+            tool="annotate_page",
+            gesture=gesture,
+            style=style,
+        )
         return {
             "ergebnis": {
                 "strokes": [],
                 "output_rm_path": None,
+                "preview_png_path": None,
                 "dry_run": dry_run,
-                "metrics": {},
+                "metrics": rejected["metrics"],
             },
             "methode": "rejected",
-            "fehlgeschlagen": [
-                {
-                    "methode": "delivery",
-                    "grund": "live_inject wird nicht unterstützt (kein evdev, nur delivery=file).",
-                },
-            ],
-        }
-
-    try:
-        request = _build_write_request(
-            cm,
-            gesture=gesture,
-            target=target,
-            style=style,
-            delivery=delivery,
-            gap_px=gap_px,
-        )
-    except Exception as exc:
-        return {
-            "ergebnis": {
-                "strokes": [],
-                "output_rm_path": None,
-                "dry_run": dry_run,
-                "metrics": {},
-            },
-            "methode": "validation_error",
-            "fehlgeschlagen": [{"methode": "WriteRequest", "grund": str(exc)}],
+            "fehlgeschlagen": rejected["fehlgeschlagen"],
         }
 
     page = cm.from_rm_file(
@@ -474,6 +700,50 @@ def annotate_page_impl(
         except ImportError:
             pass
 
+    cached_state = _get_cached_read_state(rm_path)
+    _hydrate_page_from_cache(page, cached_state)
+
+    try:
+        from remarkable_atlas_mcp.target_resolve import parse_and_resolve
+
+        parsed_target, target_metrics = parse_and_resolve(page, target)
+        request = cm.WriteRequest(
+            gesture="free_strokes" if gesture in ("strikethrough", "checkbox_tick") else gesture,
+            target=parsed_target,
+            style=cm.StrokeStyle(**(style or {})),
+            delivery=delivery,
+            gap_px=gap_px,
+        )
+    except Exception as exc:
+        saved_preview: str | None = None
+        if dry_run:
+            saved_preview, preview_failed = _render_preview_safe(
+                page,
+                [],
+                preview_png_path=preview_png_path,
+                output_rm_path=output_rm_path,
+                cache_dir=cache_dir,
+            )
+            fehlgeschlagen.extend(preview_failed)
+        return {
+            "ergebnis": {
+                "strokes": [],
+                "output_rm_path": None,
+                "preview_png_path": saved_preview,
+                "dry_run": dry_run,
+                "metrics": _geometry_shell("validation_error", reason="validation_error", skipped=[]),
+            },
+            "methode": "validation_error",
+            "fehlgeschlagen": fehlgeschlagen + [{"methode": "WriteRequest", "grund": str(exc)}],
+        }
+
+    target_bbox: list[float] | None = None
+    try:
+        resolved = page.resolve(request.target)
+        target_bbox = [float(v) for v in resolved.bbox.as_list()]
+    except Exception:
+        resolved = None
+
     plan_result: dict[str, Any] | None = None
     methode = "unknown"
 
@@ -483,7 +753,29 @@ def annotate_page_impl(
         if gesture == "underline":
             plan_result, methode = _plan_underline(cm, page, request)
         elif gesture == "tick":
-            plan_result, methode = _plan_tick(cm, page, request, color_override=explicit_color)
+            explicit_uncertain = bool(target.get("uncertain"))
+            cached_uncertain = False
+            resolved_id = target_metrics.get("resolved_element_id")
+            resolved_idx = target_metrics.get("resolved_line_index")
+            if cached_state is not None:
+                u_by_id = cached_state.get("line_uncertain_by_id") or {}
+                u_by_idx = cached_state.get("line_uncertain_by_index") or {}
+                if resolved_id is not None and str(resolved_id) in u_by_id:
+                    cached_uncertain = bool(u_by_id[str(resolved_id)])
+                elif resolved_idx is not None and int(resolved_idx) in u_by_idx:
+                    cached_uncertain = bool(u_by_idx[int(resolved_idx)])
+            if not allow_uncertain and (explicit_uncertain or cached_uncertain):
+                line_index = int(resolved_idx) if resolved_idx is not None else -1
+                plan_result = {
+                    "strokes": [],
+                    "lines": [],
+                    "skipped": [{"index": line_index, "reason": "uncertain_line"}],
+                    "reason": "uncertain_line",
+                    "metrics": _geometry_shell("uncertain_line"),
+                }
+                methode = "underline_agent.tick.uncertain_line"
+            else:
+                plan_result, methode = _plan_tick(cm, page, request, color_override=explicit_color)
         elif gesture == "checkbox_tick":
             plan_result, methode = _plan_checkbox_tick(
                 cm, page, request, color_override=explicit_color
@@ -496,23 +788,45 @@ def annotate_page_impl(
             plan_result, methode, circle_failed = _plan_circle(cm, page, request)
             fehlgeschlagen.extend(circle_failed)
             if plan_result is None:
+                saved_preview = None
+                if dry_run:
+                    saved_preview, preview_failed = _render_preview_safe(
+                        page,
+                        [],
+                        preview_png_path=preview_png_path,
+                        output_rm_path=output_rm_path,
+                        cache_dir=cache_dir,
+                    )
+                    fehlgeschlagen.extend(preview_failed)
                 return {
                     "ergebnis": {
                         "strokes": [],
                         "output_rm_path": None,
+                        "preview_png_path": saved_preview,
                         "dry_run": dry_run,
-                        "metrics": {},
+                        "metrics": _geometry_shell(methode, reason=methode, skipped=[]),
                     },
                     "methode": methode,
                     "fehlgeschlagen": fehlgeschlagen,
                 }
     except Exception as exc:
+        saved_preview = None
+        if dry_run:
+            saved_preview, preview_failed = _render_preview_safe(
+                page,
+                [],
+                preview_png_path=preview_png_path,
+                output_rm_path=output_rm_path,
+                cache_dir=cache_dir,
+            )
+            fehlgeschlagen.extend(preview_failed)
         return {
             "ergebnis": {
                 "strokes": [],
                 "output_rm_path": None,
+                "preview_png_path": saved_preview,
                 "dry_run": dry_run,
-                "metrics": {},
+                "metrics": _geometry_shell("error", reason=str(exc), skipped=[]),
             },
             "methode": methode,
             "fehlgeschlagen": fehlgeschlagen
@@ -520,21 +834,35 @@ def annotate_page_impl(
         }
 
     strokes = list(plan_result.get("strokes") or [])
-    raw_metrics = plan_result.get("metrics")
-    if isinstance(raw_metrics, dict):
-        metrics = dict(raw_metrics)
-    elif isinstance(raw_metrics, list):
-        metrics = {"decisions": raw_metrics}
-    else:
-        metrics = {}
-    metrics["reason"] = plan_result.get("reason")
-    metrics["skipped"] = plan_result.get("skipped", [])
+    metrics = _complete_annotation_metrics(
+        plan_result.get("metrics"),
+        strokes,
+        plan_result.get("reason"),
+        plan_result.get("skipped", []),
+        target_bbox=target_bbox,
+    )
+    if target_metrics.get("resolved_line_index") is not None:
+        metrics["resolved_line_index"] = target_metrics["resolved_line_index"]
+    if target_metrics.get("resolved_element_id") is not None:
+        metrics["resolved_element_id"] = target_metrics["resolved_element_id"]
+
+    saved_preview = None
+    if dry_run:
+        saved_preview, preview_failed = _render_preview_safe(
+            page,
+            strokes,
+            preview_png_path=preview_png_path,
+            output_rm_path=output_rm_path,
+            cache_dir=cache_dir,
+        )
+        fehlgeschlagen.extend(preview_failed)
 
     if not strokes:
         return {
             "ergebnis": {
                 "strokes": [],
                 "output_rm_path": None,
+                "preview_png_path": saved_preview,
                 "dry_run": dry_run,
                 "metrics": metrics,
             },
@@ -549,21 +877,6 @@ def annotate_page_impl(
         }
 
     if dry_run:
-        from remarkable_atlas_mcp.underline_fix import render_annotation_preview
-
-        if preview_png_path:
-            target_preview = Path(preview_png_path)
-        elif output_rm_path:
-            target_preview = Path(output_rm_path).with_suffix(".preview.png")
-        elif cache_dir:
-            target_preview = Path(cache_dir) / "annotate_preview.png"
-        else:
-            target_preview = Path("/tmp/remarkable_atlas_preview.png")
-        saved_preview: str | None = None
-        try:
-            saved_preview = render_annotation_preview(page, strokes, target_preview)
-        except Exception as exc:  # noqa: BLE001
-            fehlgeschlagen.append({"methode": "preview_png", "grund": str(exc)})
         return {
             "ergebnis": {
                 "strokes": strokes,
@@ -616,6 +929,22 @@ def annotate_page_impl(
     )
     metrics["write"] = write_metrics
 
+    from remarkable_atlas_mcp.digest_gate import verify_rm_extension
+
+    gate, gate_errors = verify_rm_extension(rm_path, output_rm_path)
+    metrics["digest_gate"] = gate
+    if gate_errors:
+        return {
+            "ergebnis": {
+                "strokes": [],
+                "output_rm_path": None,
+                "dry_run": False,
+                "metrics": metrics,
+            },
+            "methode": "digest_gate_rejected",
+            "fehlgeschlagen": fehlgeschlagen + gate_errors,
+        }
+
     return {
         "ergebnis": {
             "strokes": strokes,
@@ -643,23 +972,32 @@ def health(timeout_s: float = 3.0) -> dict:
 
 def _page_summary(page: dict, include_strokes: bool) -> None:
     """Only modify the detached wire copy. Atlas scores are not calibrated."""
-    for region in page["regions"]:
+    for el in page.get("elements") or []:
+        if not include_strokes:
+            el.pop("stroke_ids", None)
+            el.pop("tokens", None)
+        el["text_confidence"] = None
+        el["uncertain"] = True
+        for attempt in el.get("ocr_attempts") or []:
+            attempt["confidence"] = None
+    for region in page.get("regions") or []:
         payload = region.get("payload") or {}
         if not include_strokes:
             region.pop("stroke_ids", None)
             payload.pop("plain_text", None)
-        for block in payload.get("blocks", []):
+        for block in payload.get("blocks") or []:
             if not include_strokes:
                 block.pop("text", None)
                 block.pop("stroke_ids", None)
-            for line in block["lines"]:
+            for line in block.get("lines") or []:
                 if not include_strokes:
                     line.pop("stroke_ids", None)
                     line.pop("tokens", None)
                 line["text_confidence"] = None
                 line["uncertain"] = True
-                line["provenance"]["text_confidence"] = None
-                for attempt in line["ocr_attempts"]:
+                if isinstance(line.get("provenance"), dict):
+                    line["provenance"]["text_confidence"] = None
+                for attempt in line.get("ocr_attempts") or []:
                     attempt["confidence"] = None
 
 
@@ -674,6 +1012,8 @@ def read_page(
     timeout_s: float = 30.0,
     include_strokes: bool = False,
     ocr_mode: Literal["consensus", "fast", "none"] = "fast",
+    summary: bool = True,
+    run_dir: str | None = None,
     tutor: dict | None = None,
     device_page_path: str | None = None,
     host: str | None = None,
@@ -736,11 +1076,15 @@ def read_page(
         rm_path, page_uuid=page_uuid, default_content_type=default_content_type,
         cache_dir=cache_dir, strategies=strategies, timeout_s=timeout_s,
         include_strokes=include_strokes, ocr_mode=ocr_mode,
+        summary=summary, run_dir=run_dir,
     )
     if snapshot_info is not None:
         result.setdefault("metrics", {})["snapshot"] = snapshot_info
+        result["ergebnis"].setdefault("metrics", {})["snapshot"] = snapshot_info
+    page_obj = result.pop("page")
+    _cache_read_state(rm_path, page_obj, result["ergebnis"].get("elements"))
     scale = 0.5
-    image, origin = render_page_image(result.pop("page"), scale=scale)
+    image, origin = render_page_image(page_obj, scale=scale)
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     png = buf.getvalue()
@@ -755,16 +1099,21 @@ def read_page(
     data["text_confidence"] = None
     data["uncertain"] = True
     _page_summary(page, include_strokes)
+    for el in data.get("elements") or []:
+        el["text_confidence"] = None
+        el["uncertain"] = True
+        for attempt in el.get("ocr_attempts") or []:
+            attempt["confidence"] = None
     if tutor is not None:
         from remarkable_atlas_mcp.tutor_adapter import tutor_dry_run
 
         result["tutor"] = tutor_dry_run(rm_path, tutor)
-    summary = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    summary_text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     return types.CallToolResult(
         content=[
             types.ImageContent(type="image", mime_type="image/png",
                                data=base64.b64encode(png).decode("ascii")),
-            types.TextContent(type="text", text=summary),
+            types.TextContent(type="text", text=summary_text),
         ],
         structured_content=result,
     )
@@ -844,8 +1193,9 @@ def render_crop(
     mono: bool = True,
     page_uuid: str | None = None,
     include_base64: bool = False,
+    indexed: bool = False,
 ) -> dict:
-    """Rendert einen PNG-Ausschnitt eines Ziels, optional mit Base64."""
+    """Rendert einen PNG-Ausschnitt eines Ziels, optional mit Base64 und Zeilennummern."""
     from remarkable_atlas_mcp.render_crop import render_crop_impl
 
     return render_crop_impl(
@@ -857,6 +1207,7 @@ def render_crop(
         mono=mono,
         page_uuid=page_uuid,
         include_base64=include_base64,
+        indexed=indexed,
     )
 
 
@@ -923,6 +1274,7 @@ def annotate_page(
     cache_dir: str | None = None,
     gap_px: float = 12.0,
     preview_png_path: str | None = None,
+    allow_uncertain: bool = False,
 ) -> dict:
     """Plant Annotierungsstriche (underline, tick, checkbox_tick, circle, strikethrough) und liefert im Dry-Run ein Vorschau-PNG."""
     return annotate_page_impl(
@@ -937,6 +1289,7 @@ def annotate_page(
         cache_dir=cache_dir,
         gap_px=gap_px,
         preview_png_path=preview_png_path,
+        allow_uncertain=allow_uncertain,
     )
 
 

@@ -412,7 +412,7 @@ def test_read_page_mcp_image_and_ids(tmp_path, monkeypatch):
     from remarkable_atlas_mcp import read_adapter as ra
 
     rm = next((_CORPUS / "pages").glob("04_*.rm"))
-    args = {"rm_path": str(rm), "ocr_mode": "none"}
+    args = {"rm_path": str(rm), "ocr_mode": "none", "summary": False}
     result = asyncio.run(server.call_tool("read_page", args))
     assert [c.type for c in result.content] == ["image", "text"]
     image, summary = result.content
@@ -457,7 +457,7 @@ def test_read_page_default_batch(monkeypatch, failure):
 
     monkeypatch.setattr(ra.subprocess, "run", batch)
     monkeypatch.setattr(ra, "_resolve_backend", lambda *_: pytest.fail("fallback"))
-    args = {"rm_path": str(next((_CORPUS / "pages").glob("04_*.rm"))), "timeout_s": 4}
+    args = {"rm_path": str(next((_CORPUS / "pages").glob("04_*.rm"))), "timeout_s": 4, "summary": False}
     off = asyncio.run(server.call_tool("read_page", dict(args, ocr_mode="none")))
     assert not calls
     result = asyncio.run(server.call_tool("read_page", args))
@@ -477,3 +477,96 @@ def test_read_page_default_batch(monkeypatch, failure):
         attempt, = line["ocr_attempts"]
         assert attempt["engine"] == "apple_vision" and attempt["confidence"] is None
         assert bool(attempt["error"]) == missing
+
+
+def test_read_page_summary_default_and_cache_handoff(tmp_path: Path, monkeypatch):
+    from remarkable_atlas_mcp import read_adapter as ra
+    from remarkable_atlas_mcp import server as srv
+
+    src = tmp_path / "copied.rm"
+    shutil.copy(_CORPUS_RM, src)
+
+    def _fake_batch(page, lines, _timeout_s):
+        from canonical_model import OcrAttempt
+
+        return {
+            ln.id: OcrAttempt(
+                engine="apple_vision",
+                source="ocr",
+                text="3+4=6" if ln.index == 0 else f"line-{ln.index}",
+                confidence=None,
+                duration_ms=1.0,
+            )
+            for ln in lines
+        }
+
+    monkeypatch.setattr(ra, "_vision_batch", _fake_batch)
+
+    res = asyncio.run(server.call_tool("read_page", {"rm_path": str(src), "ocr_mode": "fast"}))
+    data = res.structured_content["ergebnis"]
+    assert "elements" in data["page"] and "regions" not in data["page"]
+    assert data["text_confidence"] is None and data["uncertain"] is True
+    assert data["image"]["width"] > 0 and isinstance(data["token_estimate"], int)
+
+    # text_query resolves against cached read_page state
+    preview = tmp_path / "u_preview.png"
+    ann = srv.annotate_page_impl(
+        str(src),
+        "underline",
+        {"kind": "text_query", "query": "3+4=6"},
+        dry_run=True,
+        preview_png_path=str(preview),
+    )
+    assert ann["fehlgeschlagen"] == []
+    assert ann["ergebnis"]["metrics"]["resolved_line_index"] == 0
+    assert preview.is_file()
+
+    # cached uncertain line blocks gesture="tick" when allow_uncertain=False and still writes preview
+    tick_preview = tmp_path / "t_preview.png"
+    blocked = srv.annotate_page_impl(
+        str(src),
+        "tick",
+        {"kind": "line_index", "index": 0},
+        dry_run=True,
+        preview_png_path=str(tick_preview),
+    )
+    assert blocked["ergebnis"]["strokes"] == []
+    assert blocked["ergebnis"]["metrics"]["decision_reason"] == "uncertain_line"
+    assert tick_preview.is_file()
+
+    # checkbox_tick stays allowed even when cached line is uncertain
+    cb = srv.annotate_page_impl(
+        str(src),
+        "checkbox_tick",
+        {"kind": "rect", "bbox": {"x0": 1150.0, "y0": 1110.0, "x1": 1240.0, "y1": 1200.0}},
+        dry_run=True,
+        preview_png_path=str(tmp_path / "cb_preview.png"),
+    )
+    assert cb["fehlgeschlagen"] == []
+    assert cb["ergebnis"]["strokes"][0]["color"] == "green"
+
+    # no_free_space / clearance refusal sets hint and preview_png_path
+    monkeypatch.setattr(
+        srv,
+        "_plan_underline",
+        lambda *_a, **_k: (
+            {"strokes": [], "lines": [], "skipped": [{"index": 0, "reason": "no_free_space"}], "reason": "no_free_space", "metrics": {}},
+            "mock",
+        ),
+    )
+    refusal_preview = tmp_path / "refusal.png"
+    refused = srv.annotate_page_impl(
+        str(src),
+        "underline",
+        {"kind": "line_index", "index": 0},
+        dry_run=True,
+        preview_png_path=str(refusal_preview),
+    )
+    assert refused["ergebnis"]["preview_png_path"] == str(refusal_preview.resolve())
+    assert refusal_preview.is_file()
+    assert refused["ergebnis"]["metrics"]["decision_reason"] == "no_free_space"
+    assert refused["ergebnis"]["metrics"]["hint"] == "Zeilenabstand durch vorhandene Tinte belegt (kein Speicherplatzproblem)"
+
+    # Cache is keyed by content SHA-256: modifying file invalidates cached text_query
+    src.write_bytes(src.read_bytes() + b"\x00")
+    assert srv._get_cached_read_state(src) is None

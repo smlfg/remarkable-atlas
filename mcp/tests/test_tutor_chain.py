@@ -121,10 +121,10 @@ def _write_evidence():
     )
 
 
-def test_nine_tools_tutor_is_mode():
+def test_fourteen_tools_tutor_is_mode():
     tools = asyncio.run(server.list_tools())
     names = [tool.name for tool in tools]
-    assert names == [
+    assert set(names) == {
         "health",
         "read_page",
         "list_ocr_engines",
@@ -134,11 +134,17 @@ def test_nine_tools_tutor_is_mode():
         "append_text",
         "push_page_safe",
         "annotate_page",
-    ]
+        "draw_live_evdev",
+        "find_notebook_pages",
+        "watch_pen_start",
+        "watch_pen_read",
+        "watch_pen_stop",
+    }
     read = next(tool for tool in tools if tool.name == "read_page")
     assert read.input_schema["properties"]["tutor"]["default"] is None
     assert read.input_schema["properties"]["ocr_mode"]["default"] == "fast"
-    assert read.input_schema["required"] == ["rm_path"]
+    assert read.input_schema["properties"]["summary"]["default"] is True
+    assert "device_page_path" in read.input_schema["properties"]
 
 
 def test_math_hit_underlines_same_id():

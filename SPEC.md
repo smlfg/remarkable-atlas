@@ -16,6 +16,35 @@
 2. Abnahme stützte sich auf isolierte Modul-Tests mit Mocks statt auf frische Chat-E2E-Durchläufe.
 3. Transport-/Tablet-Anbindung wurde zwischen `health` und `read_page`/`annotate_page`/`push_page_safe` stillschweigend abgekoppelt.
 
+### Anhang: Methoden M01–M20
+
+Kompakte Übersicht der Wave-3-Methoden. Bestehender §0-Text bleibt gültig. Chat-E2E bleibt die Abnahme; diese Tabelle ist der Methodenindex.
+
+| ID | Methode | Anker | Modul |
+|---|---|---|---|
+| M01 | Summary statt Dump (`summary=True`, ohne Roh-Striche und ohne `stroke_ids`-Listen) | §2 | `read_adapter.py`, `server.py` |
+| M02 | Run-Manifest mit SHA-256, optional `run_dir` | §2 | `read_adapter.py` |
+| M03 | `token_estimate` aus PNG-IHDR, Byte/Request-Meter | §2 | `read_adapter.py`, `render_crop.py`, `ocr_engines.py` |
+| M04 | Ungemessene Confidence ist `null` (keine fest verdrahteten Konstanten) | §3 | `ocr_engines.py`, `read_adapter.py` |
+| M05 | Kohärenz-Reparatur nur mit Beweis und `repair`-Spur, erzwingt `uncertain` | §3 | `ocr_coherence.py` |
+| M06 | `status=undetermined`, `alt`, bis zu 3 `candidates` mit BBox | §3 | `ocr_consensus.py`, `read_adapter.py` |
+| M07 | `agreement` getrennt von `confidence`; `agreed` nur bei normalisiert gleichem Text | §3 | `ocr_consensus.py`, `read_adapter.py` |
+| M08 | Gold-Metriken (`sympy_equal`, `must_not_claim`) getrennt von Agreement | §3, §6 | `gold_benchmark.py` |
+| M09 | Elemente `{id, index, kind, text, uncertain, legible, bbox, ocr_attempts}` | §2 | `read_adapter.py` |
+| M10 | `line_index` und `render_crop(indexed=True)` | §4 | `target_resolve.py`, `render_crop.py` |
+| M11 | `normalized_box` 0..1 nach paper_px | §4 | `target_resolve.py` |
+| M12 | Crop = Vereinigung der Zielstriche plus pad; Formelhöhe 128 für `glm_ocr` und `texteller_formula` | §4 | `read_adapter.py`, `render_crop.py`, `ocr_engines.py` |
+| M13 | `annotate_page(dry_run=True)` schreibt `preview_png_path`, kein `.rm` | §5 | `server.py`, `read_adapter.py` |
+| M14 | `metrics`: `fraction`, `step_down`, `pad_x`, `pad_y`, `min_clearance`, `decision_reason` | §5 | `server.py` |
+| M15 | Overlay-QA `iou`/`coverage`; kein grüner Haken auf unsicherer Zeile | §5 | `server.py` |
+| M16 | `push_page_safe` koppelt an `health()` und deklariert `maturity=host_only` | §1, §5 | `push_adapter.py` |
+| M17 | Einheitliches SHA-Präfix-Gate für `append_text` und `annotate_page` | §5 | `digest_gate.py` |
+| M18 | `read_page(device_page_path=...)` holt einen Read-only-Snapshot über `health()` | §1 | `transport.py`, `server.py` |
+| M19 | `live_inject` abgelehnt mit Kalibrierungs- und SHA-Begründung | §5 | `delivery_policy.py` |
+| M20 | Host-Abnahme in `mcp/tests/test_wave3_spec_compliance.py`; Chat-E2E bleibt Owner-Schritt | §6 | `mcp/tests/` |
+
+Chat-E2E-Skripte bleiben der Owner-Schritt aus §6. Die mechanische Vorprüfung ist `pytest mcp/tests`.
+
 ---
 
 ## 1. `health` — Transport-Vorbedingung

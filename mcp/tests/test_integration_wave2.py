@@ -47,6 +47,11 @@ _EXPECTED_TOOLS = {
     "render_crop",
     "append_text",
     "push_page_safe",
+    "draw_live_evdev",
+    "find_notebook_pages",
+    "watch_pen_start",
+    "watch_pen_read",
+    "watch_pen_stop",
 }
 
 
@@ -79,15 +84,17 @@ def _fake_attempt(engine: str, *, mode: str) -> OcrAttempt:
     )
 
 
-def test_server_registers_exactly_nine_tools():
+def test_server_registers_exactly_fourteen_tools():
     tools = asyncio.run(server.list_tools())
     names = {tool.name for tool in tools}
     assert names == _EXPECTED_TOOLS
     schema = next(tool.input_schema for tool in tools if tool.name == "read_page")
     assert schema["properties"]["ocr_mode"]["default"] == "fast"
+    assert schema["properties"]["summary"]["default"] is True
     signature = inspect.signature(read_page_impl)
     assert signature.parameters["include_strokes"].default is False
-    assert signature.parameters["ocr_mode"].default == "consensus"
+    assert signature.parameters["summary"].default is True
+    assert signature.parameters["ocr_mode"].default == "fast"
 
 
 def test_read_page_compact_dump_is_small_and_valid(monkeypatch: pytest.MonkeyPatch):
@@ -113,6 +120,7 @@ def test_read_page_compact_dump_is_small_and_valid(monkeypatch: pytest.MonkeyPat
         page_uuid=page_id,
         ocr_mode="fast",
         include_strokes=False,
+        summary=False,
     )
     compact_page = compact["ergebnis"]["page"]
     compact_bytes = len(json.dumps(compact_page).encode("utf-8"))
@@ -127,6 +135,7 @@ def test_read_page_compact_dump_is_small_and_valid(monkeypatch: pytest.MonkeyPat
         page_uuid=page_id,
         ocr_mode="fast",
         include_strokes=True,
+        summary=False,
     )
     full_page = full["ergebnis"]["page"]
     assert len(full_page["strokes"]) == expected_strokes
@@ -149,6 +158,7 @@ def test_read_page_consensus_fills_line_attempts(monkeypatch: pytest.MonkeyPatch
         page_uuid="01_marketing_bullets",
         ocr_mode="consensus",
         include_strokes=False,
+        summary=False,
         timeout_s=5.0,
     )
     text_page = CanonicalPage.model_validate(text_out["ergebnis"]["page"])
@@ -169,6 +179,7 @@ def test_read_page_consensus_fills_line_attempts(monkeypatch: pytest.MonkeyPatch
         default_content_type="math",
         ocr_mode="consensus",
         include_strokes=False,
+        summary=False,
         timeout_s=5.0,
     )
     math_page = CanonicalPage.model_validate(math_out["ergebnis"]["page"])

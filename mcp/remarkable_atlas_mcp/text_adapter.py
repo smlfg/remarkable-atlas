@@ -77,25 +77,32 @@ def append_text_impl(
     fehlgeschlagen: list[dict[str, str]] = []
 
     if delivery != "file":
+        from remarkable_atlas_mcp.delivery_policy import reject_live_inject
+
+        rejected = reject_live_inject(dry_run=dry_run, tool="append_text")
+        ergebnis = _empty_ergebnis(dry_run)
+        ergebnis["metrics"] = rejected["metrics"]
         return {
-            "ergebnis": _empty_ergebnis(dry_run),
+            "ergebnis": ergebnis,
             "methode": "rejected",
-            "fehlgeschlagen": [
-                {
-                    "methode": "delivery",
-                    "grund": "live_inject wird nicht unterstützt (kein evdev, nur delivery=file).",
-                },
-            ],
+            "fehlgeschlagen": rejected["fehlgeschlagen"],
         }
 
     page = from_rm_file(rm_path, page_uuid=page_uuid)
+    if not page.all_lines():
+        from remarkable_atlas_mcp.read_adapter import ensure_page_lines
+
+        page = ensure_page_lines(page)
     if target is None:
         target = {"kind": "element_id", "element_id": page.id}
 
     try:
+        from remarkable_atlas_mcp.target_resolve import parse_and_resolve
+
+        parsed, _metrics = parse_and_resolve(page, target)
         request = WriteRequest(
             gesture="append_text",
-            target=_parse_target(target),
+            target=parsed,
             delivery=delivery,
             text=text,
             gap_px=gap_px,
@@ -176,6 +183,21 @@ def append_text_impl(
         pos_y=params["pos_y"],
         width=params["width"],
     )
+    from remarkable_atlas_mcp.digest_gate import verify_rm_extension
+
+    gate, gate_errors = verify_rm_extension(rm_path, output_rm_path)
+    if gate_errors:
+        return {
+            "ergebnis": {
+                "params": params,
+                "write": None,
+                "output_rm_path": None,
+                "dry_run": False,
+                "metrics": {"digest_gate": gate},
+            },
+            "methode": "digest_gate_rejected",
+            "fehlgeschlagen": fehlgeschlagen + gate_errors,
+        }
 
     return {
         "ergebnis": {
@@ -183,6 +205,7 @@ def append_text_impl(
             "write": write_info,
             "output_rm_path": str(output_rm_path),
             "dry_run": False,
+            "metrics": {"digest_gate": gate},
         },
         "methode": "pur.rmpage.append_text",
         "fehlgeschlagen": fehlgeschlagen,

@@ -90,7 +90,7 @@ def test_early_stop_on_consensus_between_first_two_engines():
     overrides, calls = _tracking_backends(
         [
             ("e1", "hello world", 0.9),
-            ("e2", "hello  world", 0.85),
+            ("e2", "hello  world", 0.91),
             ("e3", "never", 0.99),
             ("e4", "nope", 0.99),
         ]

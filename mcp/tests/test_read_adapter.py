@@ -116,7 +116,7 @@ def test_ocr_failover_chain(tmp_path: Path):
         assert ln.provenance.text_source == "ocr"
         assert ln.provenance.text_confidence == pytest.approx(0.88)
         assert ln.tokens == []
-        assert ln.agreed is True
+        assert ln.agreed is False
 
 
 def test_required_text_fields_all_corpus_pages():

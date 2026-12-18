@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -14,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _OCR_ROOT = Path(
@@ -32,6 +34,14 @@ _DEFAULT_STRATEGIES = (
     "glm_ocr",
     "qwen2_5vl",
 )
+
+SUMMARY_MAX_BYTES = 15 * 1024
+SUMMARY_HARD_BYTES = 30 * 1024
+_FORMULA_PREPROCESS_ENGINES = frozenset(
+    {"glm_ocr", "texteller_formula", "minimal_ocr_formula"},
+)
+_FORMULA_SIDECAR: dict[str, dict[str, Any]] = {}
+_BUDGET_ROOT = Path("/Users/samuelfleig/Projects/01_WORK/Remarkable/budget")
 
 _RGB = {
     "black": (0, 0, 0),
@@ -209,6 +219,84 @@ def _strokes_for_line(page: Any, line: Any, pad: float) -> list[Any]:
     return out
 
 
+def stroke_union_bbox(strokes: list[Any]) -> tuple[float, float, float, float] | None:
+    """Vereinigung aller Strichpunkte inklusive halber Strichbreite."""
+    x0 = math.inf
+    y0 = math.inf
+    x1 = -math.inf
+    y1 = -math.inf
+    seen = False
+    for stroke in strokes:
+        half = max(1.0, float(getattr(stroke, "width_px", 3.0) or 3.0) / 2.0)
+        for point in getattr(stroke, "points", ()) or ():
+            seen = True
+            x = float(point[0])
+            y = float(point[1])
+            x0 = min(x0, x - half)
+            y0 = min(y0, y - half)
+            x1 = max(x1, x + half)
+            y1 = max(y1, y + half)
+    if not seen:
+        return None
+    return (x0, y0, x1, y1)
+
+
+def content_frame(
+    strokes: list[Any],
+    fallback: tuple[float, float, float, float] | list[float],
+    pad: float,
+) -> tuple[float, float, float, float]:
+    """Zeichenfenster: Vereinigung aus Fallback-Box und Strich-Union, plus pad.
+
+    Die Fallback-Box (Zeile/Ziel) bleibt die Untergrenze. Ragt Tinte darüber hinaus,
+    wächst das Fenster, damit kein Strich am Rand abgeschnitten wird.
+    """
+    fx0, fy0, fx1, fy1 = (float(v) for v in fallback)
+    union = stroke_union_bbox(strokes)
+    if union is not None:
+        fx0 = min(fx0, union[0])
+        fy0 = min(fy0, union[1])
+        fx1 = max(fx1, union[2])
+        fy1 = max(fy1, union[3])
+    return (fx0 - pad, fy0 - pad, fx1 + pad, fy1 + pad)
+
+
+def render_strokes_png(
+    strokes: list[Any],
+    *,
+    fallback: tuple[float, float, float, float] | list[float],
+    scale: float = 2.0,
+    pad: float = 25.0,
+    mono: bool = True,
+) -> bytes:
+    """PNG, dessen Canvas die Vereinigung der Striche plus pad vollständig enthält."""
+    if not strokes:
+        return b""
+    x0, y0, x1, y1 = content_frame(strokes, fallback, pad)
+    width = max(1, int(round((x1 - x0) * scale)))
+    height = max(1, int(round((y1 - y0) * scale)))
+    img = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(img)
+    drawn = strokes
+    if mono:
+        drawn = []
+        for stroke in strokes:
+            drawn.append(
+                type(stroke)(
+                    id=stroke.id,
+                    points=stroke.points,
+                    color=stroke.color,
+                    width_px=max(1.5, float(getattr(stroke, "width_px", 3.0))),
+                    layer=stroke.layer,
+                    author=stroke.author,
+                )
+            )
+    _draw_strokes(draw, drawn, dx=x0, dy=y0, scale=scale, mono=mono)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
 def render_line_crop(
     page: Any,
     line: Any,
@@ -216,31 +304,62 @@ def render_line_crop(
     scale: float = 2.0,
     pad: float = 25.0,
 ) -> bytes:
-    """Schwarz-auf-weiß-PNG für eine Zeile (inkl. Overscan/Scroll)."""
+    """Schwarz-auf-weiß-PNG für eine Zeile (Union der Zielstriche plus pad)."""
     strokes = _strokes_for_line(page, line, pad)
     if not strokes:
         return b""
-    x0, y0, x1, y1 = line.bbox.x0, line.bbox.y0, line.bbox.x1, line.bbox.y1
-    width = max(1, int((x1 - x0 + 2 * pad) * scale))
-    height = max(1, int((y1 - y0 + 2 * pad) * scale))
-    img = Image.new("RGB", (width, height), "white")
-    draw = ImageDraw.Draw(img)
-    mono_strokes = []
-    for s in strokes:
-        mono_strokes.append(
-            type(s)(
-                id=s.id,
-                points=s.points,
-                color=s.color,
-                width_px=max(1.5, float(getattr(s, "width_px", 3.0))),
-                layer=s.layer,
-                author=s.author,
-            )
-        )
-    _draw_strokes(draw, mono_strokes, dx=x0 - pad, dy=y0 - pad, scale=scale, mono=True)
+    fallback = (line.bbox.x0, line.bbox.y0, line.bbox.x1, line.bbox.y1)
+    return render_strokes_png(strokes, fallback=fallback, scale=scale, pad=pad, mono=True)
+
+
+def preprocess_ocr_png(
+    png_bytes: bytes,
+    *,
+    ink_crop: bool = True,
+    ink_threshold: int = 55,
+    raster_pad: int = 40,
+    formula_height: int | None = None,
+) -> bytes:
+    """Tight-Ink-Crop, weißer Rand, optional Höhe-128 wie `formula.to_height`."""
+    if not png_bytes:
+        return b""
+    gray = Image.open(io.BytesIO(png_bytes)).convert("L")
+    if ink_crop:
+        mask = ImageOps.invert(gray).point(lambda p: 255 if p > ink_threshold else 0)
+        bbox = mask.getbbox()
+        if bbox:
+            crop = gray.crop(bbox)
+            canvas = Image.new("L", (crop.width + 2 * raster_pad, crop.height + 2 * raster_pad), 255)
+            canvas.paste(crop, (raster_pad, raster_pad))
+            gray = canvas
+    if formula_height:
+        height = int(formula_height)
+        w0, h0 = gray.size
+        resized_w = max(1, min(2000, round(w0 * height / max(h0, 1))))
+        gray = gray.resize((resized_w, height), Image.Resampling.LANCZOS)
+        gray = ImageOps.expand(gray, border=height // 8, fill=255)
     buf = io.BytesIO()
-    img.save(buf, "PNG")
+    gray.save(buf, "PNG")
     return buf.getvalue()
+
+
+def png_cost_metrics(png_bytes: bytes) -> dict[str, Any]:
+    """Token-Schätzung aus dem PNG-IHDR (budget.png.png_size, Fläche / 750)."""
+    if not png_bytes:
+        return {"width_px": 0, "height_px": 0, "png_bytes": 0, "token_estimate": 0}
+    root = str(_BUDGET_ROOT)
+    if root not in sys.path:
+        sys.path.append(root)
+    from budget.meter import image_tokens
+    from budget.png import png_size
+
+    width, height = png_size(png_bytes)
+    return {
+        "width_px": width,
+        "height_px": height,
+        "png_bytes": len(png_bytes),
+        "token_estimate": image_tokens(width, height),
+    }
 
 
 def _render_bounds(page: Any) -> tuple[float, float, float, float]:
@@ -393,7 +512,7 @@ def _default_minimal_ocr_formula(png_path: Path, timeout_s: float) -> tuple[str,
         "print(json.dumps(r))"
     )
 
-    def _call() -> tuple[str, float | None]:
+    def _call() -> tuple[str, float]:
         proc = subprocess.run(
             [str(_FORMULA_TT_PY), "-c", script, str(png_path)],
             cwd=str(_OCR_ROOT),
@@ -406,16 +525,19 @@ def _default_minimal_ocr_formula(png_path: Path, timeout_s: float) -> tuple[str,
             raise RuntimeError(err or f"formula exit {proc.returncode}")
         data = json.loads(proc.stdout.strip().splitlines()[-1])
         latex = str(data.get("latex") or "").strip()
-        uncertain = bool(data.get("uncertain"))
-        conf = 0.72 if latex and not uncertain else (0.55 if latex else 0.0)
-        return latex, conf
+        _FORMULA_SIDECAR[str(png_path)] = {
+            "uncertain": bool(data.get("uncertain")),
+            "alt": data.get("alt"),
+            "repair": data.get("repair"),
+        }
+        return latex, None
 
     text, conf = _run_with_timeout(_call, timeout_s)
     return text, conf
 
 
-def _ollama_generate(model: str, prompt: str, png_path: Path, timeout_s: float) -> tuple[str, float | None]:
-    def _call() -> tuple[str, float | None]:
+def _ollama_generate(model: str, prompt: str, png_path: Path, timeout_s: float) -> tuple[str, float]:
+    def _call() -> tuple[str, float]:
         raw = png_path.read_bytes()
         body = {
             "model": model,
@@ -436,17 +558,16 @@ def _ollama_generate(model: str, prompt: str, png_path: Path, timeout_s: float) 
         except urllib.error.URLError as exc:
             raise RuntimeError(str(exc)) from exc
         text = str(payload.get("response") or "").strip()
-        conf = 0.78 if text else 0.0
-        return text, conf
+        return text, None
 
     return _run_with_timeout(_call, timeout_s)
 
 
-def _default_glm_ocr(png_path: Path, timeout_s: float) -> tuple[str, float | None]:
+def _default_glm_ocr(png_path: Path, timeout_s: float) -> tuple[str, float]:
     return _ollama_generate(_GLM_MODEL, "OCR:", png_path, timeout_s)
 
 
-def _default_qwen_vlm(png_path: Path, timeout_s: float) -> tuple[str, float | None]:
+def _default_qwen_vlm(png_path: Path, timeout_s: float) -> tuple[str, float]:
     prompt = "Transcribe all handwritten text in this image exactly. Output only the text."
     return _ollama_generate(_QWEN_MODEL, prompt, png_path, timeout_s)
 
@@ -499,6 +620,21 @@ def _text_source_for(method: str) -> str:
     return "ocr"
 
 
+def _png_for_engine(png_path: Path, engine: str) -> Path:
+    """Formel-Engines bekommen Tight-Crop, weißen Rand und Höhe 128."""
+    if engine not in _FORMULA_PREPROCESS_ENGINES:
+        return png_path
+    prepared = preprocess_ocr_png(
+        png_path.read_bytes(),
+        ink_crop=True,
+        formula_height=128,
+    )
+    handle = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+    handle.write(prepared)
+    handle.close()
+    return Path(handle.name)
+
+
 def _ocr_line(
     png_bytes: bytes,
     page: Any,
@@ -510,26 +646,33 @@ def _ocr_line(
 ) -> tuple[str, float | None, str, list[dict[str, str]]]:
     failed: list[dict[str, str]] = []
     if not png_bytes:
-        return "", 0.0, "", failed
+        return "", None, "", failed
 
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
         tf.write(png_bytes)
         png_path = Path(tf.name)
 
+    prepared: list[Path] = []
     try:
         for method in strategies:
             if method == "minimal_ocr_formula" and not _line_in_math_region(page, line):
                 continue
+            engine_png = png_path
             try:
+                engine_png = _png_for_engine(png_path, method)
+                if engine_png != png_path:
+                    prepared.append(engine_png)
                 backend = _resolve_backend(method, overrides)
-                text, conf = backend(png_path, timeout_s)
+                text, conf = backend(engine_png, timeout_s)
                 if text.strip():
                     return text.strip(), conf, method, failed
             except Exception as exc:  # noqa: BLE001 - Failover protokollieren
                 failed.append({"methode": method, "grund": str(exc)})
-        return "", 0.0, "", failed
+        return "", None, "", failed
     finally:
         png_path.unlink(missing_ok=True)
+        for extra in prepared:
+            extra.unlink(missing_ok=True)
 
 
 def _sync_region_text_fields(page: Any) -> None:
@@ -610,7 +753,18 @@ def _ocr_line_consensus(
     failed: list[dict[str, str]] = []
     attempts: list[Any] = []
     if not png_bytes:
-        return attempts, "", False, 0.0, None, None, failed
+        return _consensus_payload(
+            attempts,
+            text="",
+            agreed=False,
+            confidence=None,
+            engine=None,
+            source=None,
+            failed=failed,
+            agreement=None,
+            bbox=[],
+            mode="text",
+        )
 
     mode = "math" if _line_in_math_region(page, line) else "text"
     chain = list(oc._default_chain(mode))
@@ -619,12 +773,17 @@ def _ocr_line_consensus(
         png_path = Path(handle.name)
     try:
         for engine in chain:
-            attempt = oe.run_single_ocr(
-                png_path,
-                engine,
-                mode=mode,
-                timeout_s=timeout_s,
-            )
+            engine_png = _png_for_engine(png_path, engine)
+            try:
+                attempt = oe.run_single_ocr(
+                    engine_png,
+                    engine,
+                    mode=mode,
+                    timeout_s=timeout_s,
+                )
+            finally:
+                if engine_png != png_path:
+                    engine_png.unlink(missing_ok=True)
             attempts.append(attempt)
             if attempt.error:
                 failed.append({"methode": engine, "grund": str(attempt.error)})
@@ -634,36 +793,129 @@ def _ocr_line_consensus(
             left, right, sim = pair
             oc._mutual_agree(left, right)
             winner = oc._pick_best_attempt([left, right])
-            confidence = max(
-                float(left.confidence or 0.0),
-                float(right.confidence or 0.0),
-                float(sim),
-            )
-            return (
+            measured = [v for v in (left.confidence, right.confidence) if v is not None]
+            confidence = max(measured) if measured else None
+            return _consensus_payload(
                 attempts,
-                str(winner.text or ""),
-                True,
-                confidence,
-                str(winner.engine),
-                str(winner.source),
-                failed,
+                text=str(winner.text or ""),
+                agreed=True,
+                confidence=_measured_confidence(confidence),
+                engine=str(winner.engine),
+                source=str(winner.source),
+                failed=failed,
+                agreement=float(sim),
+                bbox=[line.bbox.x0, line.bbox.y0, line.bbox.x1, line.bbox.y1],
+                mode=mode,
             )
     finally:
         png_path.unlink(missing_ok=True)
 
+    bbox = [line.bbox.x0, line.bbox.y0, line.bbox.x1, line.bbox.y1]
     viable = [item for item in attempts if str(item.text or "").strip() and not item.error]
     if not viable:
-        return attempts, "", False, 0.0, None, None, failed
+        return _consensus_payload(
+            attempts,
+            text="",
+            agreed=False,
+            confidence=None,
+            engine=None,
+            source=None,
+            failed=failed,
+            agreement=None,
+            bbox=bbox,
+            mode=mode,
+        )
     winner = oc._pick_best_attempt(viable)
-    return (
+    alt = next((str(item.text) for item in viable if item is not winner and item.text), None)
+    return _consensus_payload(
         attempts,
-        str(winner.text or ""),
-        False,
-        float(winner.confidence or 0.0),
-        str(winner.engine),
-        str(winner.source),
-        failed,
+        text="",
+        agreed=False,
+        confidence=_measured_confidence(winner.confidence),
+        engine=str(winner.engine),
+        source=str(winner.source),
+        failed=failed,
+        agreement=oc._pairwise_max_similarity(attempts),
+        bbox=bbox,
+        mode=mode,
+        alt=alt,
     )
+
+
+def _candidate_list(attempts: list[Any], bbox: list[float]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for attempt in attempts:
+        text = str(getattr(attempt, "text", "") or "").strip()
+        if not text or getattr(attempt, "error", None):
+            continue
+        key = " ".join(text.split()).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append({"text": text, "bbox": list(bbox)})
+        if len(found) == 3:
+            break
+    return found
+
+
+def _consensus_payload(
+    attempts: list[Any],
+    *,
+    text: str,
+    agreed: bool,
+    confidence: float | None,
+    engine: str | None,
+    source: str | None,
+    failed: list[dict[str, str]],
+    agreement: float | None,
+    bbox: list[float],
+    mode: str,
+    alt: str | None = None,
+) -> dict[str, Any]:
+    repair = None
+    uncertain = (not agreed) or confidence is None
+    fixed = text
+    if mode == "math" and (text or alt):
+        from remarkable_atlas_mcp.ocr_coherence import apply_coherence
+
+        primary = text or (attempts[0].text if attempts else "")
+        outcome = apply_coherence(str(primary or ""), alt, mode="math")
+        repair = outcome.get("repair")
+        if repair:
+            fixed = str(outcome.get("fixed_text") or fixed)
+            uncertain = True
+            agreed = False
+        elif outcome.get("coherence_uncertain") and not agreed:
+            uncertain = True
+    status = "determined" if agreed and not uncertain else "undetermined"
+    if not agreed:
+        fixed = ""
+    return {
+        "attempts": attempts,
+        "text": fixed,
+        "agreed": agreed,
+        "confidence": confidence,
+        "engine": engine,
+        "source": source,
+        "failed": failed,
+        "agreement": agreement,
+        "uncertain": uncertain,
+        "status": status,
+        "alt": alt,
+        "repair": repair,
+        "candidates": _candidate_list(attempts, bbox),
+    }
+
+
+def _measured_confidence(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, min(1.0, number))
 
 
 def _apply_text_provenance(
@@ -675,14 +927,13 @@ def _apply_text_provenance(
     confidence: float | None,
     text_source: str | None,
 ) -> None:
-    if text and confidence is not None:
-        confidence = max(0.0, min(1.0, float(confidence)))
+    text_confidence = _measured_confidence(confidence) if text else None
     line.provenance = cm.Provenance(
         source=line.provenance.source,
         engine=engine or line.provenance.engine,
         confidence=line.provenance.confidence,
         text_source=text_source if text else None,
-        text_confidence=confidence if text else None,
+        text_confidence=text_confidence,
     )
 
 
@@ -707,55 +958,303 @@ def enrich_page_text(
     effective = _effective_ocr_mode(ocr_mode, strategies, backend_overrides)
     all_failed: list[dict[str, str]] = []
 
+    if effective == "none":
+        _sync_region_text_fields(page)
+        page_text = "\n".join(ln.text for ln in page.all_lines() if ln.text).strip()
+        return {
+            "page": page,
+            "text": page_text,
+            "methode": "rmscene",
+            "fehlgeschlagen": all_failed,
+            "metrics": {"requests": 0},
+        }
+
+    if effective == "consensus":
+        used_methods: list[str] = []
+        per_line: dict[str, Any] = {}
+        requests = 0
+        for line in page.all_lines():
+            png_bytes = render_line_crop(page, line)
+            outcome = _ocr_line_consensus(
+                png_bytes,
+                page,
+                line,
+                min_agreement=min_agreement,
+                timeout_s=timeout_s,
+            )
+            all_failed.extend(outcome["failed"])
+            requests += len(outcome["attempts"])
+            engine = outcome["engine"]
+            if engine:
+                used_methods.append(engine)
+            line.ocr_attempts = outcome["attempts"]
+            line.text = outcome["text"]
+            line.tokens = []
+            line.agreed = bool(outcome["agreed"])
+            _apply_text_provenance(
+                cm,
+                line,
+                engine=engine,
+                text=outcome["text"],
+                confidence=outcome["confidence"],
+                text_source=outcome["source"],
+            )
+            per_line[line.id] = {
+                "agreement": outcome["agreement"],
+                "uncertain": outcome["uncertain"],
+                "status": outcome["status"],
+                "alt": outcome["alt"],
+                "repair": outcome["repair"],
+                "candidates": outcome["candidates"],
+            }
+        _sync_region_text_fields(page)
+        page_text = "\n".join(ln.text for ln in page.all_lines() if ln.text).strip()
+        methode = used_methods[0] if used_methods else "ocr_consensus"
+        return {
+            "page": page,
+            "text": page_text,
+            "methode": methode,
+            "fehlgeschlagen": all_failed,
+            "metrics": {"requests": requests, "per_line": per_line},
+        }
+
     lines = page.all_lines()
     chain = list(strategies or _DEFAULT_STRATEGIES)
     batch = effective == "fast" and not strategies and not backend_overrides
     attempts_by_id = _vision_batch(page, lines, timeout_s) if batch else {}
-    method = {"none": "rmscene", "consensus": "ocr_consensus", "fast": chain[0]}[effective]
-    if batch:
-        method = "apple_vision"
     used_methods = []
+    requests = 1 if (batch and attempts_by_id) else 0
     for line in lines:
-        if effective == "none":
-            break
         if batch:
             attempt = attempts_by_id[line.id]
             attempts = [attempt]
-            text, conf, engine, source = attempt.text, None, attempt.engine, attempt.source
-            agreed = False
+            text, conf, method, source = attempt.text, None, attempt.engine, attempt.source
             if attempt.error:
-                all_failed.append({"methode": engine, "grund": attempt.error, "id": line.id})
-        elif effective == "consensus":
-            attempts, text, agreed, conf, engine, source, failed = _ocr_line_consensus(
-                render_line_crop(page, line), page, line,
-                min_agreement=min_agreement, timeout_s=timeout_s,
-            )
-            all_failed.extend(failed)
+                all_failed.append({"methode": method, "grund": attempt.error, "id": line.id})
         else:
-            text, conf, engine, failed = _ocr_line(
-                render_line_crop(page, line), page, line,
-                strategies=chain, timeout_s=timeout_s, overrides=backend_overrides,
+            png_bytes = render_line_crop(page, line)
+            text, conf, method, failed = _ocr_line(
+                png_bytes,
+                page,
+                line,
+                strategies=chain,
+                timeout_s=timeout_s,
+                overrides=backend_overrides,
             )
+            requests += 1
             all_failed.extend(failed)
             attempts = []
-            agreed = bool(text)
-            source = _text_source_for(engine) if engine else None
-        if engine:
-            used_methods.append(engine)
+            source = _text_source_for(method) if method else None
+        if method:
+            used_methods.append(method)
         line.ocr_attempts = attempts
         line.text = text
         line.tokens = []
-        line.agreed = agreed
+        line.agreed = False
         _apply_text_provenance(
-            cm, line, engine=engine or None, text=text, confidence=conf, text_source=source,
+            cm,
+            line,
+            engine=method or None,
+            text=text,
+            confidence=conf,
+            text_source=source,
         )
 
     _sync_region_text_fields(page)
+    page_text = "\n".join(ln.text for ln in lines if ln.text).strip()
+    default_method = "apple_vision" if batch else (chain[0] if chain else "")
+    methode = used_methods[0] if used_methods else default_method
     return {
         "page": page,
-        "text": "\n".join(ln.text for ln in lines if ln.text).strip(),
-        "methode": used_methods[0] if used_methods else method,
+        "text": page_text,
+        "methode": methode,
         "fehlgeschlagen": all_failed,
+        "metrics": {"requests": requests, "batch": bool(batch)},
+    }
+
+
+def _element_kind(page: Any, line: Any) -> str:
+    if _line_in_math_region(page, line):
+        return "formula"
+    return "line"
+
+
+def _line_uncertain(line: Any, *, ocr_ran: bool) -> bool:
+    if line.unreadable:
+        return True
+    if not ocr_ran:
+        return False
+    if not str(line.text or "").strip():
+        return True
+    if not line.agreed:
+        return True
+    return line.provenance.text_confidence is None
+
+
+def _line_legible(line: Any, *, ocr_ran: bool) -> bool:
+    if line.unreadable:
+        return False
+    if ocr_ran and not str(line.text or "").strip():
+        return False
+    return True
+
+
+def build_summary_elements(page: Any, *, ocr_ran: bool) -> list[dict[str, Any]]:
+    elements: list[dict[str, Any]] = []
+    for line in page.all_lines():
+        attempts = []
+        for attempt in line.ocr_attempts:
+            attempts.append(
+                {
+                    "engine": attempt.engine,
+                    "text": attempt.text,
+                    "confidence": attempt.confidence,
+                    "error": attempt.error,
+                },
+            )
+        elements.append(
+            {
+                "id": line.id,
+                "index": line.index,
+                "kind": _element_kind(page, line),
+                "text": line.text,
+                "text_confidence": line.provenance.text_confidence,
+                "uncertain": _line_uncertain(line, ocr_ran=ocr_ran),
+                "legible": _line_legible(line, ocr_ran=ocr_ran),
+                "agreed": bool(line.agreed),
+                "bbox": line.bbox.as_list(),
+                "ocr_attempts": attempts,
+            },
+        )
+    return elements
+
+
+def page_read_summary(page: Any, *, ocr_ran: bool, png_path: str | None, token_estimate: int) -> dict[str, Any]:
+    elements = build_summary_elements(page, ocr_ran=ocr_ran)
+    summary = {
+        "id": page.id,
+        "page_uuid": page.page_uuid,
+        "stroke_count": len(page.strokes),
+        "strokes": [],
+        "png_path": png_path,
+        "token_estimate": token_estimate,
+        "elements": elements,
+        "text": "\n".join(item["text"] for item in elements if item["text"]).strip(),
+    }
+    encoded = json.dumps(summary, ensure_ascii=False).encode("utf-8")
+    if len(encoded) > SUMMARY_MAX_BYTES:
+        for item in summary["elements"]:
+            item["ocr_attempts"] = item["ocr_attempts"][:1]
+            if len(item["text"]) > 240:
+                item["text"] = item["text"][:240]
+        summary["truncated"] = True
+    return summary
+
+
+def render_page_png_bytes(page: Any, *, scale: float = 0.35) -> bytes:
+    img, _ = render_page_image(page, scale=scale)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def render_annotate_preview_png(
+    page: Any,
+    planned_strokes: list[dict[str, Any]],
+    out_path: str | Path,
+    *,
+    scale: float = 0.5,
+) -> str:
+    """Bestandsstriche plus geplante Striche, ohne die `.rm`-Datei zu schreiben."""
+    path = Path(out_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rx0, ry0, rx1, ry1 = _render_bounds(page)
+    extra_x1, extra_y1 = rx1, ry1
+    for stroke in planned_strokes:
+        for point in stroke.get("points") or []:
+            extra_x1 = max(extra_x1, float(point[0]))
+            extra_y1 = max(extra_y1, float(point[1]))
+            rx0 = min(rx0, float(point[0]))
+            ry0 = min(ry0, float(point[1]))
+    width = max(1, int((extra_x1 - rx0) * scale))
+    height = max(1, int((extra_y1 - ry0) * scale))
+    img = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(img)
+    _draw_strokes(draw, page.strokes, dx=rx0, dy=ry0, scale=scale, mono=False)
+    for stroke in planned_strokes:
+        points = stroke.get("points") or []
+        if len(points) < 2:
+            continue
+        color_name = str(stroke.get("color") or "red")
+        color = _RGB.get(color_name, (215, 30, 30))
+        width_px = max(1, int(round(float(stroke.get("width") or stroke.get("width_px") or 3) * scale)))
+        flat = [((float(p[0]) - rx0) * scale, (float(p[1]) - ry0) * scale) for p in points]
+        draw.line(flat, fill=color, width=width_px, joint="curve")
+    img.save(path)
+    return str(path)
+
+
+def write_run_manifest(run_dir: str | Path, rm_path: str | Path) -> dict[str, Any]:
+    run = Path(run_dir)
+    run.mkdir(parents=True, exist_ok=True)
+    data = Path(rm_path).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    manifest = {
+        "version": 1,
+        "steps": {
+            "source": {
+                "artifacts": {
+                    "rm_path": str(rm_path),
+                    "sha256": digest,
+                    "size": len(data),
+                },
+            },
+        },
+    }
+    path = run / "manifest.json"
+    path.write_text(json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8")
+    return {"manifest_path": str(path), "source_sha256": digest}
+
+
+def atomic_snapshot(path: str | Path, blob: bytes) -> Path:
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    tmp.write_bytes(blob)
+    if tmp.read_bytes() != blob:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("snapshot readback mismatch")
+    tmp.replace(dest)
+    return dest
+
+
+def fetch_device_snapshot_to_cache(
+    device_page_path: str,
+    host: str,
+    cache_dir: str | Path,
+    *,
+    fetcher: Callable[..., Any] | None = None,
+    timeout_s: float = 3.0,
+) -> dict[str, Any]:
+    from remarkable_atlas_mcp.transport import fetch_device_page_snapshot
+
+    result = fetch_device_page_snapshot(
+        device_page_path,
+        host=host,
+        timeout_s=timeout_s,
+        fetcher=fetcher,
+    )
+    digest = result.sha256
+    local = Path(cache_dir) / f"{digest}.rm"
+    atomic_snapshot(local, result.data)
+    return {
+        "local_rm_path": str(local),
+        "sha256": digest,
+        "bytes": len(result.data),
+        "remote_size_bytes": result.remote_size_bytes,
+        "remote_mtime_epoch_s": result.remote_mtime_epoch_s,
+        "host": host,
+        "device_page_path": device_page_path,
     }
 
 
@@ -773,6 +1272,10 @@ def read_page_from_rm(
     include_strokes: bool = False,
     ocr_mode: Literal["consensus", "fast", "none"] = "consensus",
     min_agreement: float = 0.80,
+    summary: bool = True,
+    run_dir: str | Path | None = None,
+    image_scale: float = 0.5,
+    tutor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Einlesen, Zeilen sicherstellen, Text anreichern, optional Seiten-PNG."""
     cm = _load_canonical()
@@ -794,15 +1297,94 @@ def read_page_from_rm(
         min_agreement=min_agreement,
     )
     page = enriched["page"]
+    image_meta: dict[str, Any]
+    preview_bytes = b""
     if png_out_path is not None:
-        render_page_png(page, png_out_path)
-    return {
-        "ergebnis": {
-            "page": page.compact_dump(include_strokes=include_strokes),
-            "text": enriched["text"],
-            "png_path": page.png_path,
+        img, origin = render_page_image(page, scale=image_scale)
+        out = Path(png_out_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out)
+        page.png_path = str(out)
+        preview_bytes = out.read_bytes()
+        image_meta = {
+            "origin": [float(origin[0]), float(origin[1])],
+            "scale": float(image_scale),
+            "width": img.width,
+            "height": img.height,
+        }
+    else:
+        rx0, ry0, rx1, ry1 = _render_bounds(page)
+        img_w = max(1, int((rx1 - rx0) * image_scale))
+        img_h = max(1, int((ry1 - ry0) * image_scale))
+        image_meta = {
+            "origin": [float(rx0), float(ry0)],
+            "scale": float(image_scale),
+            "width": img_w,
+            "height": img_h,
+        }
+        if page.png_path and Path(page.png_path).is_file():
+            preview_bytes = Path(page.png_path).read_bytes()
+        else:
+            preview_bytes = render_page_png_bytes(page, scale=0.35)
+    if include_strokes:
+        summary = False
+    ocr_ran = enriched.get("methode") not in {"rmscene", ""}
+    cost = png_cost_metrics(preview_bytes)
+    manifest_info: dict[str, Any] = {}
+    if run_dir is not None:
+        manifest_info = write_run_manifest(run_dir, rm_path)
+    if summary:
+        page_payload: Any = page_read_summary(
+            page,
+            ocr_ran=ocr_ran,
+            png_path=page.png_path,
+            token_estimate=int(cost["token_estimate"]),
+        )
+        elements = page_payload["elements"]
+    else:
+        page_payload = page.compact_dump(include_strokes=include_strokes)
+        elements = build_summary_elements(page, ocr_ran=ocr_ran)
+    page_conf: float | None = None
+    page_uncertain = any(bool(el.get("uncertain")) for el in elements) if elements else bool(ocr_ran)
+    if isinstance(page_payload, dict):
+        page_payload["image"] = dict(image_meta)
+    metrics = dict(enriched.get("metrics") or {})
+    metrics.update(
+        {
+            "token_estimate": cost["token_estimate"],
+            "png_bytes": cost["png_bytes"],
+            "wire_bytes": cost["png_bytes"],
+            "requests": int(metrics.get("requests") or 0),
+            "summary": summary,
+            "summary_bytes": len(json.dumps(page_payload, ensure_ascii=False).encode("utf-8")),
         },
+    )
+    if manifest_info:
+        metrics["source_sha256"] = manifest_info["source_sha256"]
+    ergebnis = {
+        "page": page_payload,
+        "text": enriched["text"],
+        "png_path": page.png_path,
+        "image": image_meta,
+        "text_confidence": page_conf,
+        "uncertain": page_uncertain,
+        "stroke_count": len(page.strokes),
+        "token_estimate": cost["token_estimate"],
+        "elements": elements,
+        "metrics": metrics,
+    }
+    if manifest_info:
+        ergebnis["run_dir"] = str(run_dir)
+        ergebnis["manifest_path"] = manifest_info["manifest_path"]
+    result: dict[str, Any] = {
+        "ergebnis": ergebnis,
         "page": page,
         "methode": enriched["methode"],
         "fehlgeschlagen": enriched["fehlgeschlagen"],
+        "metrics": metrics,
     }
+    if tutor is not None:
+        from remarkable_atlas_mcp.tutor_adapter import tutor_dry_run
+
+        result["tutor"] = tutor_dry_run(str(rm_path), tutor)
+    return result

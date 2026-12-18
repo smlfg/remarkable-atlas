@@ -101,8 +101,10 @@ def test_bwl_scrolled_overscan_dimensions_and_ink(tmp_path: Path):
     )
     assert not line_res["fehlgeschlagen"]
     bx = line.bbox
-    expected_w = max(1, int((bx.x1 - bx.x0 + 2 * pad) * scale))
-    expected_h = max(1, int((bx.y1 - bx.y0 + 2 * pad) * scale))
+    strokes = ra._strokes_for_line(page, line, pad)
+    frame = ra.content_frame(strokes, (bx.x0, bx.y0, bx.x1, bx.y1), pad)
+    expected_w = max(1, int(round((frame[2] - frame[0]) * scale)))
+    expected_h = max(1, int(round((frame[3] - frame[1]) * scale)))
     assert line_res["ergebnis"]["width_px"] == expected_w
     assert line_res["ergebnis"]["height_px"] == expected_h
     assert _has_non_white_pixels(Image.open(line_out))

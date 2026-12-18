@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -129,3 +131,56 @@ def check_health(
         "methode": "none",
         "fehlgeschlagen": fehlgeschlagen,
     }
+
+
+@dataclass
+class DeviceFetchResult:
+    data: bytes
+    sha256: str
+    remote_size_bytes: int
+    remote_mtime_epoch_s: float | None = None
+
+
+def fetch_device_page_snapshot(
+    device_page_path: str,
+    *,
+    host: str,
+    timeout_s: float,
+    fetcher: Callable[[str, str, float], DeviceFetchResult] | None = None,
+) -> DeviceFetchResult:
+    """Read-only Snapshot. Tests injizieren `fetcher`; der Default nutzt ssh cat."""
+    if fetcher is not None:
+        result = fetcher(device_page_path, host, timeout_s)
+        if isinstance(result, DeviceFetchResult):
+            return result
+        data = bytes(result)
+        return DeviceFetchResult(
+            data=data,
+            sha256=hashlib.sha256(data).hexdigest(),
+            remote_size_bytes=len(data),
+        )
+    proc = subprocess.run(
+        [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            f"ConnectTimeout={max(1, int(timeout_s))}",
+            host,
+            "cat",
+            device_page_path,
+        ],
+        capture_output=True,
+        timeout=timeout_s + 2.0,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+        raise RuntimeError(detail or f"ssh cat exit {proc.returncode}")
+    data = proc.stdout
+    if not data:
+        raise RuntimeError("leerer Geräte-Snapshot")
+    return DeviceFetchResult(
+        data=data,
+        sha256=hashlib.sha256(data).hexdigest(),
+        remote_size_bytes=len(data),
+    )

@@ -37,6 +37,39 @@ def _default_backup(out_bytes: bytes) -> str:
     return str(Path("/tmp") / f"budget-backup-{out_sha[:12]}.rm")
 
 
+def _digest_gate_summary(
+    base_bytes: bytes,
+    out_bytes: bytes,
+    *,
+    prefix_identical: bool,
+    tail_len: int,
+) -> dict[str, Any]:
+    return {
+        "base_sha256": digest(base_bytes),
+        "out_sha256": digest(out_bytes),
+        "prefix_identical": bool(prefix_identical),
+        "base_bytes": len(base_bytes),
+        "out_bytes": len(out_bytes),
+        "tail_bytes": tail_len if prefix_identical else 0,
+    }
+
+
+def _honesty_metrics(
+    *,
+    gate: dict[str, Any],
+    health_reachable: bool | None = None,
+    transport_name: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "maturity": "host_only",
+        "ssh_real_device_verified": False,
+        "xochitl_tail_display_verified": False,
+        "health_reachable": health_reachable,
+        "transport": transport_name,
+        "digest_gate": gate,
+    }
+
+
 def push_page_safe_impl(
     local_base_rm: str | Path,
     local_out_rm: str | Path,
@@ -72,14 +105,22 @@ def push_page_safe_impl(
     try:
         tail_bytes = split(base_bytes, out_bytes)
     except PrefixMismatch as exc:
+        gate = _digest_gate_summary(
+            base_bytes,
+            out_bytes,
+            prefix_identical=False,
+            tail_len=0,
+        )
         fehlgeschlagen.append({"methode": "budget.delta.split", "grund": str(exc)})
         return {
             "ergebnis": {
                 "device_page_path": device_page_path,
                 "dry_run": dry_run,
+                "maturity": "host_only",
                 "base_bytes": len(base_bytes),
                 "out_bytes": len(out_bytes),
                 "rejected": True,
+                "metrics": _honesty_metrics(gate=gate),
             },
             "methode": "budget.delta.prefix_rejected",
             "fehlgeschlagen": fehlgeschlagen,
@@ -87,12 +128,19 @@ def push_page_safe_impl(
 
     base_sha = digest(base_bytes)
     out_sha = digest(out_bytes)
+    gate = _digest_gate_summary(
+        base_bytes,
+        out_bytes,
+        prefix_identical=True,
+        tail_len=len(tail_bytes),
+    )
     resolved_backup = backup_path if backup_path is not None else _default_backup(out_bytes)
 
     if dry_run:
         return {
             "ergebnis": {
                 "dry_run": True,
+                "maturity": "host_only",
                 "base_bytes": len(base_bytes),
                 "out_bytes": len(out_bytes),
                 "tail_bytes": len(tail_bytes),
@@ -101,6 +149,7 @@ def push_page_safe_impl(
                 "out_sha": out_sha,
                 "device_page_path": device_page_path,
                 "backup_path": resolved_backup,
+                "metrics": _honesty_metrics(gate=gate),
             },
             "methode": "budget.delta.dry_run",
             "fehlgeschlagen": fehlgeschlagen,
@@ -120,6 +169,7 @@ def push_page_safe_impl(
         return {
             "ergebnis": {
                 "dry_run": False,
+                "maturity": "host_only",
                 "rejected": True,
                 "device_page_path": device_page_path,
                 "base_bytes": len(base_bytes),
@@ -127,6 +177,7 @@ def push_page_safe_impl(
                 "tail_bytes": len(tail_bytes),
                 "base_sha": base_sha,
                 "out_sha": out_sha,
+                "metrics": _honesty_metrics(gate=gate),
             },
             "methode": "push_disabled",
             "fehlgeschlagen": fehlgeschlagen,
@@ -135,19 +186,29 @@ def push_page_safe_impl(
     transport_obj = transport_override
     selected_host = host
     transport_methode = "override"
+    health_reachable: bool | None = None
+    transport_name: str | None = "override" if transport_override is not None else None
 
     if transport_obj is None:
         health = transport_mod.check_health(timeout_s=timeout_s)
         transport_methode = str(health.get("methode", "transport"))
         ergebnis = health.get("ergebnis") or {}
-        if not ergebnis.get("reachable"):
+        health_reachable = bool(ergebnis.get("reachable"))
+        transport_name = ergebnis.get("transport")
+        if not health_reachable:
             fehlgeschlagen.extend(health.get("fehlgeschlagen") or [])
             return {
                 "ergebnis": {
                     "device_page_path": device_page_path,
                     "dry_run": False,
+                    "maturity": "host_only",
                     "reachable": False,
                     "host": None,
+                    "metrics": _honesty_metrics(
+                        gate=gate,
+                        health_reachable=False,
+                        transport_name=transport_name,
+                    ),
                 },
                 "methode": transport_methode,
                 "fehlgeschlagen": fehlgeschlagen,
@@ -161,7 +222,13 @@ def push_page_safe_impl(
                 "ergebnis": {
                     "device_page_path": device_page_path,
                     "dry_run": False,
+                    "maturity": "host_only",
                     "reachable": False,
+                    "metrics": _honesty_metrics(
+                        gate=gate,
+                        health_reachable=health_reachable,
+                        transport_name=transport_name,
+                    ),
                 },
                 "methode": transport_methode,
                 "fehlgeschlagen": fehlgeschlagen,
@@ -181,21 +248,48 @@ def push_page_safe_impl(
     except ConflictError as exc:
         fehlgeschlagen.append({"methode": "budget.device.ConflictError", "grund": str(exc)})
         return {
-            "ergebnis": {"device_page_path": device_page_path, "dry_run": False},
+            "ergebnis": {
+                "device_page_path": device_page_path,
+                "dry_run": False,
+                "maturity": "host_only",
+                "metrics": _honesty_metrics(
+                    gate=gate,
+                    health_reachable=health_reachable,
+                    transport_name=transport_name,
+                ),
+            },
             "methode": "budget.device.push_delta",
             "fehlgeschlagen": fehlgeschlagen,
         }
     except VerifyError as exc:
         fehlgeschlagen.append({"methode": "budget.device.VerifyError", "grund": str(exc)})
         return {
-            "ergebnis": {"device_page_path": device_page_path, "dry_run": False},
+            "ergebnis": {
+                "device_page_path": device_page_path,
+                "dry_run": False,
+                "maturity": "host_only",
+                "metrics": _honesty_metrics(
+                    gate=gate,
+                    health_reachable=health_reachable,
+                    transport_name=transport_name,
+                ),
+            },
             "methode": "budget.device.push_delta",
             "fehlgeschlagen": fehlgeschlagen,
         }
     except TransferError as exc:
         fehlgeschlagen.append({"methode": "budget.device.TransferError", "grund": str(exc)})
         return {
-            "ergebnis": {"device_page_path": device_page_path, "dry_run": False},
+            "ergebnis": {
+                "device_page_path": device_page_path,
+                "dry_run": False,
+                "maturity": "host_only",
+                "metrics": _honesty_metrics(
+                    gate=gate,
+                    health_reachable=health_reachable,
+                    transport_name=transport_name,
+                ),
+            },
             "methode": "budget.device.push_delta",
             "fehlgeschlagen": fehlgeschlagen,
         }
@@ -206,8 +300,14 @@ def push_page_safe_impl(
     return {
         "ergebnis": {
             "dry_run": False,
+            "maturity": "host_only",
             "device_page_path": device_page_path,
             "host": selected_host,
+            "metrics": _honesty_metrics(
+                gate=gate,
+                health_reachable=health_reachable,
+                transport_name=transport_name,
+            ),
             "base_bytes": report.base_bytes,
             "out_bytes": report.out_bytes,
             "tail_bytes": report.tail_bytes,

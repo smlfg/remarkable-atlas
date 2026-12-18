@@ -100,6 +100,12 @@ def test_dry_run_computes_exact_hashes_and_tail(tmp_path: Path):
     assert er["out_bytes"] == len(out)
     assert er["backup_path"] == backup
     assert er["device_page_path"] == "/fake/device/page.rm"
+    assert er["maturity"] == "host_only"
+    assert er["metrics"]["maturity"] == "host_only"
+    assert er["metrics"]["ssh_real_device_verified"] is False
+    assert er["metrics"]["xochitl_tail_display_verified"] is False
+    assert er["metrics"]["digest_gate"]["prefix_identical"] is True
+    assert er["metrics"]["digest_gate"]["tail_bytes"] == len(tail)
 
 
 @pytest.mark.skipif(not _UNDERLINE.is_dir(), reason="underline repo missing")

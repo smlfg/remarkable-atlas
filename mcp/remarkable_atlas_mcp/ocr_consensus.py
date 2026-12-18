@@ -145,12 +145,12 @@ def _normalize_attempt(
         return cm.OcrAttempt(**data)
     if isinstance(raw, tuple):
         text = str(raw[0] or "").strip()
-        conf = float(raw[1]) if len(raw) > 1 and raw[1] is not None else (0.8 if text else 0.0)
+        conf = float(raw[1]) if len(raw) > 1 and raw[1] is not None else None
         return cm.OcrAttempt(
             engine=engine,
             source=_source_for_engine(engine),
             text=text,
-            confidence=conf if text else 0.0,
+            confidence=conf,
             duration_ms=duration_ms,
         )
     text = str(raw or "").strip()
@@ -158,7 +158,7 @@ def _normalize_attempt(
         engine=engine,
         source=_source_for_engine(engine),
         text=text,
-        confidence=0.8 if text else 0.0,
+        confidence=None,
         duration_ms=duration_ms,
     )
 
@@ -221,13 +221,13 @@ def _run_engine_attempt(
             raise TypeError(f"backend_overrides[{engine!r}] ist nicht aufrufbar")
         out = hook(png_path, timeout_s)
         if isinstance(out, cm.OcrAttempt):
-            return out.text, out.confidence or 0.0
+            return out.text, out.confidence
         if isinstance(out, tuple):
             txt = str(out[0] or "").strip()
-            conf = float(out[1]) if len(out) > 1 else (0.8 if txt else 0.0)
+            conf = float(out[1]) if len(out) > 1 and out[1] is not None else None
             return txt, conf
         txt = str(out or "").strip()
-        return txt, 0.8 if txt else 0.0
+        return txt, None
 
     try:
         text, conf = _run_with_timeout(_call, timeout_s)
@@ -235,7 +235,7 @@ def _run_engine_attempt(
             engine=engine,
             source=source,
             text=text,
-            confidence=conf if text else 0.0,
+            confidence=conf,
             duration_ms=(time.perf_counter() - started) * 1000.0,
         )
     except Exception as exc:  # noqa: BLE001
@@ -269,32 +269,18 @@ def _render_target_crop(
     scale: float = 2.0,
     pad: float = 25.0,
 ) -> bytes:
-    from remarkable_atlas_mcp.read_adapter import _draw_strokes
+    from remarkable_atlas_mcp.read_adapter import render_strokes_png
 
     strokes = _strokes_for_bbox(page, bbox, pad)
     if not strokes:
         return b""
-    x0, y0, x1, y1 = bbox.x0, bbox.y0, bbox.x1, bbox.y1
-    width = max(1, int((x1 - x0 + 2 * pad) * scale))
-    height = max(1, int((y1 - y0 + 2 * pad) * scale))
-    img = Image.new("RGB", (width, height), "white")
-    draw = ImageDraw.Draw(img)
-    mono_strokes = []
-    for s in strokes:
-        mono_strokes.append(
-            type(s)(
-                id=s.id,
-                points=s.points,
-                color=s.color,
-                width_px=max(1.5, float(getattr(s, "width_px", 3.0))),
-                layer=s.layer,
-                author=s.author,
-            )
-        )
-    _draw_strokes(draw, mono_strokes, dx=x0 - pad, dy=y0 - pad, scale=scale, mono=True)
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    return buf.getvalue()
+    return render_strokes_png(
+        strokes,
+        fallback=(bbox.x0, bbox.y0, bbox.x1, bbox.y1),
+        scale=scale,
+        pad=pad,
+        mono=True,
+    )
 
 
 def _pick_best_attempt(candidates: list[Any]) -> Any:
@@ -304,17 +290,39 @@ def _pick_best_attempt(candidates: list[Any]) -> Any:
     return max(candidates, key=_key)
 
 
+def _normalize_for_agreement(text: str) -> str:
+    return " ".join(str(text or "").split()).casefold()
+
+
+def _pairwise_max_similarity(attempts: list[Any]) -> float | None:
+    viable = [a for a in attempts if str(a.text or "").strip() and not a.error]
+    best: float | None = None
+    for i, left in enumerate(viable):
+        for right in viable[i + 1 :]:
+            sim = _similarity(left.text, right.text)
+            best = sim if best is None else max(best, sim)
+    return best
+
+
 def _find_consensus_pair(
     attempts: list[Any],
     *,
     min_agreement: float,
 ) -> tuple[Any, Any, float] | None:
+    """`agreed` nur bei whitespace-/case-normalisiert gleichem Text.
+
+    `min_agreement` bleibt aus Kompatibilität in der Signatur und hebt weder
+    `agreed` noch `confidence` an.
+    """
+    del min_agreement
     viable = [a for a in attempts if a.text.strip() and not a.error]
     for i, left in enumerate(viable):
+        left_norm = _normalize_for_agreement(left.text)
+        if not left_norm:
+            continue
         for right in viable[i + 1 :]:
-            sim = _similarity(left.text, right.text)
-            if sim >= min_agreement:
-                return left, right, sim
+            if left_norm == _normalize_for_agreement(right.text):
+                return left, right, _similarity(left.text, right.text)
     return None
 
 
@@ -339,13 +347,15 @@ def ocr_consensus_impl(
     timeout_s: float = 45.0,
     backend_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Führt bis zu max_engines OCR-Engines aus und sucht Konsens per Textähnlichkeit."""
+    """Führt bis zu max_engines OCR-Engines aus. Konsens nur bei normalisiert gleichem Text."""
     from remarkable_atlas_mcp.read_adapter import ensure_page_lines
+    from remarkable_atlas_mcp.target_resolve import parse_and_resolve
 
     cm = _load_canonical()
     page = cm.from_rm_file(rm_path, page_uuid=page_uuid)
     page = ensure_page_lines(page)
-    resolved = page.resolve(_parse_target(cm, target))
+    parsed, _target_metrics = parse_and_resolve(page, target)
+    resolved = page.resolve(parsed)
     resolved_mode = _resolved_mode(page, resolved, mode)
     chain = list(engines) if engines else _default_chain(resolved_mode)
     chain = chain[: max(0, max_engines)]
@@ -358,7 +368,11 @@ def ocr_consensus_impl(
     winning_engine: str | None = None
     best_text = ""
     agreed = False
-    confidence = 0.0
+    confidence: float | None = None
+    agreement: float | None = None
+    repair: str | None = None
+
+    from remarkable_atlas_mcp.read_adapter import preprocess_ocr_png
 
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
         tf.write(png_bytes)
@@ -367,13 +381,28 @@ def ocr_consensus_impl(
     try:
         for eng in chain:
             tried_engines.append(eng)
-            attempt = _run_engine_attempt(
-                eng,
-                png_path,
-                timeout_s=timeout_s,
-                backend_overrides=backend_overrides,
-                mode=resolved_mode,
-            )
+            call_path = png_path
+            if eng in {"glm_ocr", "texteller_formula"} or resolved_mode == "math":
+                prepared = preprocess_ocr_png(
+                    png_path.read_bytes(),
+                    ink_crop=True,
+                    formula_height=128 if eng in {"glm_ocr", "texteller_formula"} or resolved_mode == "math" else None,
+                )
+                prep = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+                prep.write(prepared)
+                prep.close()
+                call_path = Path(prep.name)
+            try:
+                attempt = _run_engine_attempt(
+                    eng,
+                    call_path,
+                    timeout_s=timeout_s,
+                    backend_overrides=backend_overrides,
+                    mode=resolved_mode,
+                )
+            finally:
+                if call_path != png_path:
+                    call_path.unlink(missing_ok=True)
             attempts.append(attempt)
             if attempt.error:
                 failed.append({"methode": eng, "grund": attempt.error})
@@ -386,11 +415,9 @@ def ocr_consensus_impl(
                 winning_engine = winner.engine
                 best_text = winner.text
                 agreed = True
-                confidence = max(
-                    float(left.confidence or 0.0),
-                    float(right.confidence or 0.0),
-                    sim,
-                )
+                agreement = float(sim)
+                measured = [v for v in (left.confidence, right.confidence) if v is not None]
+                confidence = max(measured) if measured else None
                 break
     finally:
         png_path.unlink(missing_ok=True)
@@ -400,18 +427,62 @@ def ocr_consensus_impl(
         if viable:
             winner = _pick_best_attempt(viable)
             winning_engine = winner.engine
-            best_text = winner.text
-            confidence = float(winner.confidence or 0.0)
+            best_text = ""
+            confidence = winner.confidence
+            agreement = _pairwise_max_similarity(attempts)
+
+    repair = None
+    bbox = resolved.bbox.as_list()
+    candidates: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for attempt in attempts:
+        text = str(attempt.text or "").strip()
+        if not text or attempt.error:
+            continue
+        key = _normalize_for_agreement(text)
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append({"text": text, "bbox": bbox})
+        if len(candidates) == 3:
+            break
+    alt = candidates[1]["text"] if len(candidates) > 1 else None
+    uncertain = (not agreed) or confidence is None
+    status = "determined" if agreed and not uncertain else "undetermined"
+    if resolved_mode == "math" and (best_text or alt):
+        from remarkable_atlas_mcp.ocr_coherence import apply_coherence
+
+        primary = best_text or (candidates[0]["text"] if candidates else "")
+        coh = apply_coherence(primary, alt, mode="math")
+        repair = coh.get("repair")
+        if repair:
+            best_text = str(coh.get("fixed_text") or "")
+            uncertain = True
+            status = "undetermined"
+            agreed = False
+        elif coh.get("coherence_uncertain"):
+            uncertain = True
+            if not agreed:
+                status = "undetermined"
+
+    if not agreed:
+        best_text = "" if repair is None else best_text
 
     suggested_next = [e for e in ALL_KNOWN_ENGINES if e not in tried_engines]
 
     ergebnis = {
         "best_text": best_text,
         "agreed": agreed,
+        "agreement": agreement,
         "confidence": confidence,
+        "uncertain": uncertain,
+        "status": status,
+        "alt": alt,
+        "repair": repair,
+        "candidates": candidates,
         "winning_engine": winning_engine,
         "mode": resolved_mode,
-        "target_bbox": resolved.bbox.as_list(),
+        "target_bbox": bbox,
         "attempts": [a.model_dump() for a in attempts],
         "suggested_next_engines": suggested_next,
     }
