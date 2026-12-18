@@ -50,3 +50,15 @@ Kompakte Protokollierung für Außen-Tests und Agenten. Siehe auch `bench/MCP-AN
 **Beleg Lauf 2:** `annotate_page` mit `fraction: 0.25` unterstrich nur unter „unter“, nicht das ganze Wort; Vorschau-PNG lag außerhalb des erwarteten Lesebereichs.
 
 **Fix (geplant / Parallel-Worktree):** `mcp/remarkable_atlas_mcp/underline_fix.py` — volle Breite zuerst, negativer linker Rand für negative Wort-x, Vorschau-PNG im Antwortvertrag (`preview_png_path`). **Kein Status „behoben“** ohne frischen Außen-Nachlauf (MCP-R15).
+
+---
+
+## BP-04 · Leere Notizbuchseite ergab einen Fehler
+
+**Symptom:** Seite angelegt, nie beschrieben: es gibt keine `.rm` auf dem Gerät, `read_page(device_page_path=...)` meldete `is_error=True`.
+
+**Ergebnis:** Steht die Seite in der `.content`-Datei, kommt `is_error=False`, `stroke_count=0`, `save_status="empty_page"` und ein Hinweis auf verzögertes Speichern (BP-01). Mit `wait_for_save_s` wird auf den ersten Strich gewartet. Steht sie dort nicht, bleibt es ein Fehler. Offline getestet; am echten Tablet: **UNKNOWN**.
+
+## Fehler-Backlog auf GitHub
+
+Deterministische Toolfehler werden automatisch ein Issue, wenn `REMARKABLE_ATLAS_ISSUE_REPO=owner/name` gesetzt ist (Standard aus, nur private Repos). Ablage, Zähler und Log: `~/.local/state/remarkable-atlas/issues/<owner__name>/`. Was nicht gemeldet wird, steht in `_EXPECTED` in `mcp/remarkable_atlas_mcp/issue_reporter.py`. Mit Fake-`gh` getestet; echtes Issue aus einer Hermes-Session: **UNKNOWN**.

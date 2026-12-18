@@ -98,11 +98,13 @@ def check_health(
     *,
     started_at: str | None = None,
     repo_root: Path | None = None,
+    server: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Prüft usb → wlan → tailscale; erste erreichbare Methode gewinnt."""
     probe = probe_runner or _default_ssh_probe
     fehlgeschlagen: list[dict[str, str]] = []
-    server = server_metadata(repo_root=repo_root, started_at=started_at)
+    if server is None:
+        server = server_metadata(repo_root=repo_root, started_at=started_at)
 
     for methode, host in TRANSPORT_CHAIN:
         ok, grund = probe(host, timeout_s)
