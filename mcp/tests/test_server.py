@@ -6,7 +6,9 @@ import asyncio
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
+import textwrap
 from pathlib import Path
 from types import ModuleType
 import pytest
@@ -282,6 +284,7 @@ class TestAdapterFallbacks:
                 raise ImportError("blocked for test")
             return real_import(name, *args, **kwargs)
 
+        monkeypatch.setitem(sys.modules, "remarkable_atlas_mcp.read_adapter", None)
         monkeypatch.setattr(builtins, "__import__", blocked)
         out = read_page_impl(str(_CORPUS_RM))
         assert out["methode"] == "canonical_model.from_rm_file"
@@ -291,3 +294,46 @@ class TestAdapterFallbacks:
 def test_canonical_model_hash_unchanged():
     digest = hashlib.sha256((_REPO / "canonical_model.py").read_bytes()).hexdigest()
     assert digest == "4e8e8700a6ca6233ce76569b3881be2554e61a3ff11ecfda21581b534c303f14"
+
+
+def test_preimported_canonical_model_shares_module_with_server():
+    """Frischer Prozess: canonical_model zuerst, dann server — keine doppelte BBox-Klasse."""
+    script = textwrap.dedent(
+        f"""
+        import sys
+        from pathlib import Path
+        repo = Path({str(_REPO)!r})
+        mcp = repo / "mcp"
+        underline = Path({str(_UNDERLINE)!r})
+        for entry in (repo, mcp, underline):
+            s = str(entry)
+            if s not in sys.path:
+                sys.path.append(s)
+        import canonical_model as cm
+        from canonical_model import ElementRef, WriteRequest
+        from remarkable_atlas_mcp.server import _load_canonical, annotate_page_impl, read_page_impl
+        assert _load_canonical() is cm
+        rm = repo / "corpus/pages/17_underline_real_x.rm"
+        page = cm.from_rm_file(rm, page_uuid="17_underline_real_x")
+        line = page.all_lines()[0]
+        WriteRequest(gesture="underline", target=ElementRef(element_id=line.id))
+        read_page_impl(str(rm), page_uuid="17_underline_real_x")
+        probe = annotate_page_impl(
+            str(rm),
+            "underline",
+            {{"kind": "element_id", "element_id": line.id}},
+            dry_run=True,
+            page_uuid="17_underline_real_x",
+        )
+        assert "fehlgeschlagen" in probe
+        print("ok")
+        """
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    assert completed.stdout.strip() == "ok"
