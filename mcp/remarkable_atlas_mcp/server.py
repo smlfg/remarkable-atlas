@@ -1,4 +1,4 @@
-"""MCP-Server: health, read_page, annotate_page (Dateiweg; Upload über remarkable-mcp)."""
+"""MCP-Server: Lesen, OCR-Iteration, Annotieren, Text anhängen, sicherer Push."""
 
 from __future__ import annotations
 
@@ -24,8 +24,9 @@ _LIVE_PATH_MARKERS = (
 
 _INSTRUCTIONS = """# remarkable-atlas MCP
 
-Seiten **lesen** und **annotieren** (Unterstreichung, Haken, Kreis) auf lokalen `.rm`-Dateien —
-Standardweg `delivery="file"` (Kopie schreiben, niemals Live-Injektion aufs Tablet).
+Seiten **lesen**, per **OCR/VLM iterieren** und **annotieren** (Unterstreichung, Haken, Kreis)
+auf lokalen `.rm`-Dateien. Standardweg `delivery="file"` (Kopie schreiben, niemals Live-Injektion
+aufs Tablet). `push_page_safe` bleibt standardmäßig `dry_run=True`.
 
 ## Datei-Upload & Bibliotheksverwaltung
 
@@ -36,8 +37,35 @@ laufen über den installierten **SamMorrowDrums/remarkable-mcp** (`remarkable-mc
 ## Tools hier
 
 - `health` — SSH-Erreichbarkeit (usb → wlan → tailscale), nur Diagnose
-- `read_page` — `.rm` ins kanonische Seitenmodell (+ optional OCR-Kette wenn read_adapter gemergt)
+- `read_page` — `.rm` ins kanonische Seitenmodell. Standard `include_strokes=False`
+  (kompakt, `stroke_count` bleibt gesetzt) und `ocr_mode="consensus"` (füllt `line.ocr_attempts`).
+  `ocr_mode="fast"` ist die kurze Failover-Kette, `ocr_mode="none"` nur Struktur.
 - `annotate_page` — Striche in Agentenebene „Underline Agent“ auf Ausgabekopie schreiben
+- `list_ocr_engines` — die 10 OCR/VLM-Engines mit Verfügbarkeit, Quelle, Tempo und Einsatz
+- `render_crop` — PNG-Ausschnitt eines Ziels (Zeile, Region oder Rechteck), bevor eine Engine läuft
+- `ocr_target` — genau eine Engine auf ein Ziel (`mode="auto"` wählt text oder math)
+- `ocr_consensus` — mehrere Engines bis zur Textähnlichkeit. Nicht nach dem ersten
+  `apple_vision`-Treffer aufhören.
+- `append_text` — typisierten Text an eine Dateikopie anhängen
+- `push_page_safe` — Präfix-sicherer Delta-Push, Standard `dry_run=True`
+
+## OCR-Iteration über die 10 Engines
+
+Reihenfolge, wenn eine Zeile gelesen werden soll:
+
+1. `list_ocr_engines` — welche der 10 Engines lokal da sind
+   (`apple_vision`, `tesseract`, `texteller_formula`, `glm_ocr`, `qwen2_5vl`, `lfm3_vl`,
+   `inkling_2_mini`, `gemma4_26b`, `qwen3_6_35b`, `qwen4_35b`).
+2. `render_crop` — denselben Ausschnitt einmal rendern und bei Bedarf ansehen.
+3. `ocr_target` — eine Engine. Für Mathe zuerst `texteller_formula` (`.venv_structure`),
+   für Handschrift zuerst `glm_ocr`.
+4. `ocr_consensus` — bis zwei Engines übereinstimmen (`min_agreement`, Standard 0.80).
+   Text-Kette: `glm_ocr`, `qwen2_5vl`, `apple_vision`, `gemma4_26b`.
+   Mathe-Kette: `texteller_formula`, `glm_ocr`, `qwen2_5vl`, `qwen3_6_35b`.
+   `suggested_next_engines` nennt die übrigen Engines der Zehn, falls noch kein Konsens da ist.
+   Weiter iterieren, statt einen einzelnen `apple_vision`-Text als Ergebnis zu nehmen.
+5. `read_page` mit `ocr_mode="consensus"` macht dieselbe Iteration für jede Zeile und
+   schreibt `ocr_attempts`, `text`, `agreed` und `provenance.text_*`.
 """
 
 _canonical: Any | None = None
@@ -272,6 +300,9 @@ def read_page_impl(
     png_out_path: str | None = None,
     strategies: list[str] | None = None,
     timeout_s: float = 30.0,
+    include_strokes: bool = False,
+    ocr_mode: Literal["consensus", "fast", "none"] = "consensus",
+    min_agreement: float = 0.80,
 ) -> dict[str, Any]:
     fehlgeschlagen: list[dict[str, str]] = []
     try:
@@ -290,7 +321,7 @@ def read_page_impl(
         text = "\n".join(ln.text for ln in page.all_lines() if ln.text)
         return {
             "ergebnis": {
-                "page": page.model_dump(),
+                "page": page.compact_dump(include_strokes=include_strokes),
                 "text": text,
                 "png_path": page.png_path,
             },
@@ -306,6 +337,9 @@ def read_page_impl(
         png_out_path=png_out_path,
         strategies=strategies,
         timeout_s=timeout_s,
+        include_strokes=include_strokes,
+        ocr_mode=ocr_mode,
+        min_agreement=min_agreement,
     )
     return {
         "ergebnis": {
@@ -617,8 +651,10 @@ def read_page(
     png_out_path: str | None = None,
     strategies: list[str] | None = None,
     timeout_s: float = 30.0,
+    include_strokes: bool = False,
+    ocr_mode: Literal["consensus", "fast", "none"] = "consensus",
 ) -> dict:
-    """Liest eine `.rm`-Seite ins kanonische Modell (optional mit read_adapter-OCR-Kette)."""
+    """Liest eine `.rm`-Seite. Standard ist kompakt (`include_strokes=False`) und Multi-Engine-Konsens."""
     return read_page_impl(
         rm_path,
         page_uuid=page_uuid,
@@ -626,6 +662,148 @@ def read_page(
         cache_dir=cache_dir,
         png_out_path=png_out_path,
         strategies=strategies,
+        timeout_s=timeout_s,
+        include_strokes=include_strokes,
+        ocr_mode=ocr_mode,
+    )
+
+
+@server.tool()
+def list_ocr_engines() -> dict:
+    """Listet die 10 lokalen OCR/VLM-Engines und ob sie gerade verfügbar sind."""
+    from remarkable_atlas_mcp.ocr_engines import list_ocr_engines_impl
+
+    return list_ocr_engines_impl()
+
+
+@server.tool()
+def ocr_target(
+    rm_path: str,
+    target: dict,
+    engine: str = "glm_ocr",
+    mode: str = "auto",
+    page_uuid: str | None = None,
+    scale: float = 2.0,
+    pad: float = 25.0,
+    timeout_s: float = 45.0,
+) -> dict:
+    """Eine OCR/VLM-Engine auf ein Ziel (Zeile, Region oder Rechteck)."""
+    from remarkable_atlas_mcp.ocr_engines import ocr_target_impl
+
+    return ocr_target_impl(
+        rm_path,
+        target,
+        engine=engine,
+        mode=mode,
+        page_uuid=page_uuid,
+        scale=scale,
+        pad=pad,
+        timeout_s=timeout_s,
+    )
+
+
+@server.tool()
+def ocr_consensus(
+    rm_path: str,
+    target: dict,
+    engines: list[str] | None = None,
+    min_agreement: float = 0.80,
+    max_engines: int = 4,
+    mode: str = "auto",
+    page_uuid: str | None = None,
+    scale: float = 2.0,
+    pad: float = 25.0,
+    timeout_s: float = 45.0,
+) -> dict:
+    """Mehrere Engines auf dasselbe Ziel, bis der Text ausreichend übereinstimmt."""
+    from remarkable_atlas_mcp.ocr_consensus import ocr_consensus_impl
+
+    return ocr_consensus_impl(
+        rm_path,
+        target,
+        engines=engines,
+        min_agreement=min_agreement,
+        max_engines=max_engines,
+        mode=mode,
+        page_uuid=page_uuid,
+        scale=scale,
+        pad=pad,
+        timeout_s=timeout_s,
+    )
+
+
+@server.tool()
+def render_crop(
+    rm_path: str,
+    target: dict,
+    out_path: str | None = None,
+    scale: float = 2.0,
+    pad: float = 25.0,
+    mono: bool = True,
+    page_uuid: str | None = None,
+    include_base64: bool = False,
+) -> dict:
+    """Rendert einen PNG-Ausschnitt eines Ziels, optional mit Base64."""
+    from remarkable_atlas_mcp.render_crop import render_crop_impl
+
+    return render_crop_impl(
+        rm_path,
+        target,
+        out_path=out_path,
+        scale=scale,
+        pad=pad,
+        mono=mono,
+        page_uuid=page_uuid,
+        include_base64=include_base64,
+    )
+
+
+@server.tool()
+def append_text(
+    rm_path: str,
+    text: str,
+    target: dict | None = None,
+    output_rm_path: str | None = None,
+    dry_run: bool = False,
+    delivery: Literal["file", "live_inject"] = "file",
+    page_uuid: str | None = None,
+    gap_px: float = 12.0,
+) -> dict:
+    """Hängt typisierten Text an eine `.rm`-Kopie. `live_inject` wird abgelehnt."""
+    from remarkable_atlas_mcp.text_adapter import append_text_impl
+
+    return append_text_impl(
+        rm_path,
+        text,
+        target,
+        output_rm_path=output_rm_path,
+        dry_run=dry_run,
+        delivery=delivery,
+        page_uuid=page_uuid,
+        gap_px=gap_px,
+    )
+
+
+@server.tool()
+def push_page_safe(
+    local_base_rm: str,
+    local_out_rm: str,
+    device_page_path: str,
+    host: str | None = None,
+    dry_run: bool = True,
+    backup_path: str | None = None,
+    timeout_s: float = 3.0,
+) -> dict:
+    """Präfix-sicherer Delta-Push. Standard ist `dry_run=True` (kein Schreiben aufs Tablet)."""
+    from remarkable_atlas_mcp.push_adapter import push_page_safe_impl
+
+    return push_page_safe_impl(
+        local_base_rm,
+        local_out_rm,
+        device_page_path,
+        host=host,
+        dry_run=dry_run,
+        backup_path=backup_path,
         timeout_s=timeout_s,
     )
 

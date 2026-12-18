@@ -197,4 +197,4 @@ class TestCorpusCircle:
 
 def test_canonical_model_hash_unchanged():
     digest = hashlib.sha256((_REPO / "canonical_model.py").read_bytes()).hexdigest()
-    assert digest == "4e8e8700a6ca6233ce76569b3881be2554e61a3ff11ecfda21581b534c303f14"
+    assert digest == "abefd7bb5778aaaf2ee44f877119df758fdba0964912fa853b3cf4d511e91517"

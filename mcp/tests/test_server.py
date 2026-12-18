@@ -88,6 +88,7 @@ class TestReadPage:
         out = read_page_impl(
             str(_CORPUS_RM),
             page_uuid=entry["id"],
+            ocr_mode="none",
         )
         assert "page" in out["ergebnis"]
         assert out["ergebnis"]["page"]["id"]
@@ -147,7 +148,7 @@ def _rect_for_line(
 class TestAnnotatePage:
     def test_underline_writes_agent_layer(self, tmp_path: Path):
         page_uuid = "17_underline_real_x"
-        read_out = read_page_impl(str(_CORPUS_RM), page_uuid=page_uuid)
+        read_out = read_page_impl(str(_CORPUS_RM), ocr_mode="none", page_uuid=page_uuid)
         src = tmp_path / "src.rm"
         shutil.copy(_CORPUS_RM, src)
         out = tmp_path / "underlined.rm"
@@ -181,7 +182,7 @@ class TestAnnotatePage:
         assert any(s.get("color") == "red" for s in agent)
 
     def test_tick_writes_green_mark(self, tmp_path: Path):
-        read_out = read_page_impl(str(_CORPUS_RM), page_uuid="17_underline_real_x")
+        read_out = read_page_impl(str(_CORPUS_RM), ocr_mode="none", page_uuid="17_underline_real_x")
         target = _rect_for_line(read_out, 3)
         src = tmp_path / "src.rm"
         shutil.copy(_CORPUS_RM, src)
@@ -200,7 +201,7 @@ class TestAnnotatePage:
         assert any(s.get("color") == "green" for s in agent)
 
     def test_rejects_live_inject(self):
-        read_out = read_page_impl(str(_CORPUS_RM))
+        read_out = read_page_impl(str(_CORPUS_RM), ocr_mode="none")
         target = _line_target(read_out, 3)
         result = annotate_page_impl(
             str(_CORPUS_RM),
@@ -244,7 +245,7 @@ def test_sequential_three_writes_no_crdt_collision(tmp_path: Path):
     from rmscene import read_tree
 
     page_uuid = "17_underline_real_x"
-    read_out = read_page_impl(str(_CORPUS_RM), page_uuid=page_uuid)
+    read_out = read_page_impl(str(_CORPUS_RM), ocr_mode="none", page_uuid=page_uuid)
     step0 = tmp_path / "step0.rm"
     shutil.copy(_CORPUS_RM, step0)
     step0_bytes = step0.read_bytes()
@@ -310,7 +311,7 @@ class TestCircleAdapter:
         mock.plan_circle_request = _plan
         monkeypatch.setitem(sys.modules, "remarkable_atlas_mcp.circle_adapter", mock)
 
-        read_out = read_page_impl(str(_CORPUS_RM))
+        read_out = read_page_impl(str(_CORPUS_RM), ocr_mode="none")
         target = _line_target(read_out, 3)
         src = tmp_path / "src.rm"
         shutil.copy(_CORPUS_RM, src)
@@ -326,7 +327,7 @@ class TestCircleAdapter:
         assert result["methode"] == "remarkable_atlas_mcp.circle_adapter.plan_circle_request"
 
     def test_circle_missing_adapter_report(self, monkeypatch: pytest.MonkeyPatch):
-        read_out = read_page_impl(str(_CORPUS_RM))
+        read_out = read_page_impl(str(_CORPUS_RM), ocr_mode="none")
         target = _line_target(read_out, 3)
         monkeypatch.setitem(sys.modules, "remarkable_atlas_mcp.circle_adapter", None)
         result = annotate_page_impl(
@@ -354,14 +355,14 @@ class TestAdapterFallbacks:
 
         monkeypatch.setitem(sys.modules, "remarkable_atlas_mcp.read_adapter", None)
         monkeypatch.setattr(builtins, "__import__", blocked)
-        out = read_page_impl(str(_CORPUS_RM))
+        out = read_page_impl(str(_CORPUS_RM), ocr_mode="none")
         assert out["methode"] == "canonical_model.from_rm_file"
         assert any(f["methode"] == "read_adapter_unavailable" for f in out["fehlgeschlagen"])
 
 
 def test_canonical_model_hash_unchanged():
     digest = hashlib.sha256((_REPO / "canonical_model.py").read_bytes()).hexdigest()
-    assert digest == "4e8e8700a6ca6233ce76569b3881be2554e61a3ff11ecfda21581b534c303f14"
+    assert digest == "abefd7bb5778aaaf2ee44f877119df758fdba0964912fa853b3cf4d511e91517"
 
 
 def test_preimported_canonical_model_shares_module_with_server():
@@ -385,7 +386,7 @@ def test_preimported_canonical_model_shares_module_with_server():
         page = cm.from_rm_file(rm, page_uuid="17_underline_real_x")
         line = page.all_lines()[0]
         WriteRequest(gesture="underline", target=ElementRef(element_id=line.id))
-        read_page_impl(str(rm), page_uuid="17_underline_real_x")
+        read_page_impl(str(rm), page_uuid="17_underline_real_x", ocr_mode="none")
         probe = annotate_page_impl(
             str(rm),
             "underline",

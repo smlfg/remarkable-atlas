@@ -172,8 +172,34 @@ def test_vision_ocr_smoke_on_corpus_samples(tmp_path: Path):
         assert 0.0 <= conf <= 1.0
 
 
+def test_formula_python_points_at_structure_venv():
+    assert ".venv_structure/bin/python" in ra._FORMULA_TT_PY.as_posix()
+
+
+def test_sync_region_text_fields_second_call_does_not_duplicate():
+    entry = next(e for e in _manifest_pages() if e["id"] == "01_marketing_bullets")
+    page = ra.ensure_page_lines(_load_page(entry))
+    for line in page.all_lines():
+        line.text = "Zeile"
+    ra._sync_region_text_fields(page)
+    first = {
+        reg.id: reg.payload.plain_text
+        for reg in page.regions
+        if reg.payload is not None and hasattr(reg.payload, "plain_text")
+    }
+    assert first
+    assert all("Zeile" in text for text in first.values())
+    ra._sync_region_text_fields(page)
+    second = {
+        reg.id: reg.payload.plain_text
+        for reg in page.regions
+        if reg.payload is not None and hasattr(reg.payload, "plain_text")
+    }
+    assert second == first
+
+
 def test_canonical_model_hash_unchanged():
     import hashlib
 
     digest = hashlib.sha256((_REPO / "canonical_model.py").read_bytes()).hexdigest()
-    assert digest == "4e8e8700a6ca6233ce76569b3881be2554e61a3ff11ecfda21581b534c303f14"
+    assert digest == "abefd7bb5778aaaf2ee44f877119df758fdba0964912fa853b3cf4d511e91517"

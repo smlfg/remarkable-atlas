@@ -169,6 +169,7 @@ def _run_engine_attempt(
     *,
     timeout_s: float,
     backend_overrides: dict[str, Any] | None,
+    mode: str = "text",
 ) -> Any:
     cm = _load_canonical()
     started = time.perf_counter()
@@ -179,11 +180,16 @@ def _run_engine_attempt(
     except ImportError:
         oe = None
 
-    if oe is not None and hasattr(oe, "run_single_ocr"):
+    has_override = bool(backend_overrides and engine in backend_overrides)
+    known_engine = bool(oe is not None and engine in getattr(oe, "_ENGINE_BY_ID", {}))
+    # Unbekannte Mock-Engines laufen über backend_overrides. Bekannte Engines
+    # gehen durch run_single_ocr(png_path, engine) — nicht umgekehrt.
+    if oe is not None and hasattr(oe, "run_single_ocr") and (known_engine or not has_override):
         try:
             raw = oe.run_single_ocr(
-                engine,
                 png_path,
+                engine,
+                mode=mode,
                 timeout_s=timeout_s,
                 backend_overrides=backend_overrides,
             )
@@ -366,6 +372,7 @@ def ocr_consensus_impl(
                 png_path,
                 timeout_s=timeout_s,
                 backend_overrides=backend_overrides,
+                mode=resolved_mode,
             )
             attempts.append(attempt)
             if attempt.error:
