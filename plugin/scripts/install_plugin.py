@@ -60,6 +60,7 @@ EXPECTED_TOOL_NAMES = frozenset(
         "watch_pen_start",
         "watch_pen_read",
         "watch_pen_stop",
+        "report_issue",
     }
 )
 

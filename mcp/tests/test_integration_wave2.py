@@ -52,6 +52,7 @@ _EXPECTED_TOOLS = {
     "watch_pen_start",
     "watch_pen_read",
     "watch_pen_stop",
+    "report_issue",
 }
 
 
@@ -84,7 +85,7 @@ def _fake_attempt(engine: str, *, mode: str) -> OcrAttempt:
     )
 
 
-def test_server_registers_exactly_fourteen_tools():
+def test_server_registers_exactly_fifteen_tools():
     tools = asyncio.run(server.list_tools())
     names = {tool.name for tool in tools}
     assert names == _EXPECTED_TOOLS

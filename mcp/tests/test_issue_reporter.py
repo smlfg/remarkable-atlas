@@ -596,3 +596,83 @@ def test_replay_tells_unsolved_from_solved(gh, inline, tmp_path):
     second = subprocess.run(command, capture_output=True, text=True, env=env, timeout=60)
     assert second.returncode == 0 and "GELÖST" in second.stdout, second.stdout + second.stderr
     assert len(gh.calls()) == before
+
+
+# --- report_issue ------------------------------------------------------------------------
+REPORT = dict(
+    title="Summenzeichen wird nicht erkannt",
+    user_words="Das Summenzeichen klappt noch nicht. Issue!",
+    description="Auf der Seite steht eine Summe, gelesen wurde ein E. Bruch 1/2 war richtig.",
+    chat_excerpt="Nutzer: Issue\nAgent: Ich melde das.",
+)
+
+
+@pytest.fixture(autouse=True)
+def _forget_page():
+    ir._last_page.clear()
+    yield
+    ir._last_page.clear()
+
+
+def report(**extra) -> dict:
+    return json.loads(call("report_issue", **{**REPORT, **extra}).content[0].text)
+
+
+def test_report_attaches_last_read_page(gh, inline):
+    import base64
+
+    call("read_page", rm_path=str(CORPUS_PAGE), ocr_mode="none")
+    out = report()
+    assert out["fehlgeschlagen"] == [] and out["ergebnis"]["issue_url"] and out["ergebnis"]["mit_bild"]
+    (issue,) = gh.issues()
+    assert issue["title"] == REPORT["title"] and issue["label"] == "bug"
+    for text in ("Das Summenzeichen klappt noch nicht", "gelesen wurde ein E", "Bruch 1/2", "Nutzer: Issue"):
+        assert text in issue["body"]
+    assert "page.png?raw=true" in issue["body"] and "Nachstellen" not in issue["body"]
+    blobs = [base64.b64decode(d["content"]) for _m, p, d in uploads(gh) if p == "blobs"]
+    assert blobs[0].startswith(b"\x89PNG") and blobs[1] == CORPUS_PAGE.read_bytes()
+
+
+def test_report_uses_live_pen_image(gh, inline, monkeypatch):
+    import base64
+
+    from mcp import types
+
+    png = b"\x89PNG live"
+    tool = srv.server._tool_manager.get_tool("watch_pen_read")
+    live = types.CallToolResult(
+        content=[types.ImageContent(type="image", mime_type="image/png", data=base64.b64encode(png).decode())],
+        structured_content={"ergebnis": {}, "methode": "x", "fehlgeschlagen": []},
+    )
+    monkeypatch.setattr(tool, "fn", lambda **_: live)
+    call("watch_pen_read")
+    assert report()["ergebnis"]["mit_bild"]
+    blobs = [base64.b64decode(d["content"]) for _m, p, d in uploads(gh) if p == "blobs"]
+    assert blobs[0] == png and len(blobs) == 2
+
+
+def test_report_feature_without_page_and_no_duplicate(gh, inline):
+    first, second = report(kind="feature"), report(kind="feature")
+    assert first["ergebnis"]["mit_bild"] is False and second["ergebnis"]["schon_gemeldet"] is True
+    (issue,) = gh.issues()
+    assert issue["label"] == "enhancement" and "ohne Bild" in issue["body"]
+
+
+def test_report_hides_paths_ids_and_mentions(gh, inline):
+    report(description=f"Datei /Users/geheim/Tagebuch.rm Seite {PAGE} auf 10.11.99.1 von @jemand")
+    body = gh.issues()[0]["body"]
+    assert not any(x in body for x in ("geheim", PAGE, "10.11.99.1", "@jemand"))
+
+
+def test_report_says_honestly_when_it_was_not_sent(gh, inline, monkeypatch):
+    (gh.root / "visibility").write_text("PUBLIC")
+    assert "nicht privat" in report()["fehlgeschlagen"][0]["grund"]
+    (gh.root / "visibility").write_text("PRIVATE")
+    (gh.root / "api_broken").touch()
+    broken = report()
+    assert broken["ergebnis"]["issue_url"] is None and "lokal" in broken["fehlgeschlagen"][0]["grund"]
+    (gh.root / "api_broken").unlink()
+    assert report()["ergebnis"]["issue_url"]
+    assert len(gh.issues()) == 1 and spooled() == []
+    monkeypatch.delenv(ir.ENV_REPO)
+    assert "nicht eingeschaltet" in report()["fehlgeschlagen"][0]["grund"]

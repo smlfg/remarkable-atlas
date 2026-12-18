@@ -121,7 +121,7 @@ def _write_evidence():
     )
 
 
-def test_fourteen_tools_tutor_is_mode():
+def test_fifteen_tools_tutor_is_mode():
     tools = asyncio.run(server.list_tools())
     names = [tool.name for tool in tools]
     assert set(names) == {
@@ -139,6 +139,7 @@ def test_fourteen_tools_tutor_is_mode():
         "watch_pen_start",
         "watch_pen_read",
         "watch_pen_stop",
+        "report_issue",
     }
     read = next(tool for tool in tools if tool.name == "read_page")
     assert read.input_schema["properties"]["tutor"]["default"] is None

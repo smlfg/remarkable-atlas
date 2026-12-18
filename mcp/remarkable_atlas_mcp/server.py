@@ -63,6 +63,8 @@ laufen über den installierten **SamMorrowDrums/remarkable-mcp** (`remarkable-mc
 - `push_page_safe` — Präfix-sicherer Delta-Push (Dateiweg, startet xochitl neu), Standard `dry_run=True`
 - `draw_live_evdev` — optionales nahtloses Live-Zeichnen über `/dev/input/event2` ohne xochitl-Neustart, Standard `dry_run=True`
 - `find_notebook_pages` — Notizbuchnamen per SSH in Seiten-UUIDs und `device_page_path` auflösen
+- `report_issue` — Problem oder Wunsch als GitHub-Issue einreichen. Sagt der Nutzer „Issue“
+  oder „melde das“, ist das der Auftrag: sofort aufrufen, nie „Soll ich?“ fragen. Die zuletzt gelesene Seite hängt automatisch als Bild an.
 - `watch_pen_start` / `watch_pen_read` / `watch_pen_stop` — rein lesender Live-Stiftstrom (BP-01/R17).
   `watch_pen_read` wartet selbst auf eine Schreibpause (`wait_for_pause_s`) und liefert dann den
   Abschnitt; den Nutzer nie um ein „fertig“ bitten. Für den nächsten Abschnitt erneut aufrufen.
@@ -972,6 +974,7 @@ class _AtlasServer(MCPServer):
             issue_reporter.observe(tool, arguments, server=_SERVER_META, error=exc)
             raise
         issue_reporter.observe(tool, arguments, server=_SERVER_META, result=result)
+        issue_reporter.remember(tool, arguments, result)
         return result
 
 
@@ -1522,6 +1525,43 @@ def watch_pen_stop() -> dict:
     from remarkable_atlas_mcp.pen_watch_adapter import watch_pen_stop_impl
 
     return watch_pen_stop_impl()
+
+
+@server.tool()
+def report_issue(
+    title: str,
+    user_words: str,
+    description: str,
+    kind: Literal["bug", "feature"] = "bug",
+    chat_excerpt: str = "",
+    rm_path: str | None = None,
+    device_page_path: str | None = None,
+) -> dict:
+    """SOFORT aufrufen, wenn der Nutzer „Issue“ sagt: Das Wort ist schon der Auftrag und die Erlaubnis.
+
+    Nie fragen „Soll ich ein Issue einreichen?“, sondern einreichen und danach den Link nennen.
+    Reicht ein Problem oder einen Wunsch als GitHub-Issue ein. Steht im selben Satz noch eine
+    andere Aufgabe, erst diese erledigen, dann in derselben Antwort das Issue einreichen. `title`: kurz, was nicht klappt (z. B. „Summenzeichen
+    wird nicht erkannt“). `user_words`: was der Nutzer gesagt hat, wörtlich. `description`: was auf
+    der Seite steht, was du stattdessen gelesen oder getan hast und was richtig gewesen wäre; nichts
+    erfinden. `chat_excerpt`: die letzten Chat-Nachrichten dazu. Das Bild der zuletzt gelesenen Seite
+    hängt automatisch an; nur für eine andere Seite `rm_path` oder `device_page_path` angeben.
+    """
+    arguments = {"rm_path": rm_path, "device_page_path": device_page_path}
+    if device_page_path and not rm_path:
+        from remarkable_atlas_mcp.device_adapter import fetch_device_page_impl
+
+        snapshot = fetch_device_page_impl(device_page_path, issue_reporter.SNAPSHOT_DIR, timeout_s=15.0)
+        arguments["rm_path"] = (snapshot.get("ergebnis") or {}).get("local_rm_path")
+    return issue_reporter.submit_report(
+        title=title,
+        user_words=user_words,
+        description=description,
+        kind=kind,
+        chat_excerpt=chat_excerpt,
+        arguments=arguments,
+        server=_SERVER_META,
+    )
 
 
 def main() -> None:

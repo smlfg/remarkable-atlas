@@ -42,6 +42,8 @@ MAX_SPOOL = 200
 MAX_EVENTS_PER_CALL = 5
 GH_TIMEOUT_S = 30.0
 LABEL = "bug"
+REPORT_TOOL = "report_issue"
+REPORT_LABELS = {"bug": "bug", "feature": "enhancement"}
 CASE_BRANCH = "issue-cases"
 MAX_PAGE_BYTES = 10_000_000
 SNAPSHOT_DIR = "/tmp/remarkable_atlas_snapshots"  # Standard-Cache von read_page(device_page_path)
@@ -367,7 +369,7 @@ def observe(
     entferntes Tool (Hermes entfernt push_page_safe) und wird nicht gemeldet.
     """
     repo = _repo()
-    if repo is None or tool is None:
+    if repo is None or tool is None or tool.name == REPORT_TOOL:
         return
     try:
         known = set((tool.parameters or {}).get("properties") or {})
@@ -472,15 +474,7 @@ _RENDER = (
 )
 
 
-def _build_case(base: Path, event: dict[str, Any], fp: str, page: Path) -> Path:
-    """Problemfall lokal zusammenstellen: page.rm, case.json und, wenn renderbar, page.png."""
-    folder = base / "cases" / fp
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    (folder / "page.png").unlink(missing_ok=True)
-    shutil.copyfile(page, folder / "page.rm")
-    keys = ("tool", "aufruf", "art", "methode", "grund", "commit", "zeit")
-    case = {"fingerabdruck": fp, **{key: event.get(key) for key in keys}}
-    (folder / "case.json").write_text(json.dumps(case, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+def _render_page(base: Path, fp: str, folder: Path) -> None:
     try:
         # Eigener Prozess: eine kaputte Seite darf den Versand nicht mitreißen.
         subprocess.run(
@@ -492,6 +486,18 @@ def _build_case(base: Path, event: dict[str, Any], fp: str, page: Path) -> Path:
     except (OSError, subprocess.SubprocessError) as exc:
         (folder / "page.png").unlink(missing_ok=True)
         _log(base, f"Bild für {fp} nicht renderbar: {type(exc).__name__}")
+
+
+def _build_case(base: Path, event: dict[str, Any], fp: str, page: Path) -> Path:
+    """Problemfall lokal zusammenstellen: page.rm, case.json und, wenn renderbar, page.png."""
+    folder = base / "cases" / fp
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (folder / "page.png").unlink(missing_ok=True)
+    shutil.copyfile(page, folder / "page.rm")
+    keys = ("tool", "aufruf", "art", "methode", "grund", "commit", "zeit")
+    case = {"fingerabdruck": fp, **{key: event.get(key) for key in keys}}
+    (folder / "case.json").write_text(json.dumps(case, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _render_page(base, fp, folder)
     return folder
 
 
@@ -529,20 +535,26 @@ def _upload_case(repo: str, fp: str, folder: Path) -> str:
     return commit
 
 
-def _case_section(repo: str, fp: str, commit: str, has_image: bool) -> list[str]:
+def _case_section(
+    repo: str, fp: str, commit: str, has_image: bool, *, replayable: bool = True
+) -> list[str]:
     root = f"https://github.com/{repo}"
     image = (
         f"![Seite beim Fehler]({root}/blob/{commit}/{fp}/page.png?raw=true)"
         if has_image
         else "Die Seite ließ sich nicht als Bild darstellen, die Seitendatei liegt aber bei."
     )
-    return [
+    head = [
         "",
         "## Problemfall",
         "",
         image,
         "",
-        f"Bild, Seitendatei und Aufruf: [{fp}]({root}/tree/{commit}/{fp})",
+        f"Alle Dateien: [{fp}]({root}/tree/{commit}/{fp})",
+    ]
+    if not replayable:
+        return head
+    return head + [
         "",
         "**Nachstellen** (im Ordner `mcp/`; Ausgang 1 = Fehler noch da, 0 = gelöst, 2 = anderer Fehler)",
         "```bash",
@@ -707,6 +719,132 @@ def drain() -> None:
                 _log(base, f"Versand fehlgeschlagen: {type(exc).__name__}: {exc}")
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+# --- Vom Nutzer gemeldet (Tool report_issue) ---------------------------------------------
+_last_page: dict[str, bytes] = {}
+
+
+def remember(tool: Any, arguments: Any, result: Any) -> None:
+    """Merkt sich im Speicher, welche Seite zuletzt zu sehen war. Wirft nie."""
+    if _repo() is None or tool is None or getattr(result, "is_error", False):
+        return
+    try:
+        seen: dict[str, bytes] = {}
+        if tool.name == "watch_pen_read":
+            for block in getattr(result, "content", None) or []:
+                if getattr(block, "type", "") == "image":
+                    seen["page.png"] = base64.b64decode(block.data)
+        else:
+            page = _page_bytes(arguments)
+            if page is not None:
+                seen["page.rm"] = page
+        if seen:
+            _last_page.clear()
+            _last_page.update(seen)
+    except Exception:  # noqa: BLE001 - Merken darf den Toolaufruf nie stören
+        pass
+
+
+def _clean_report(text: str, limit: int) -> str:
+    """Worte bleiben stehen; nur Ordnerpfade, IDs, Adressen und @-Erwähnungen werden entschärft."""
+    text = re.sub(r"/(?:Users|home|private|tmp|var)/\S+", "<pfad>", str(text or ""))
+    text = re.sub(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", "<uuid>", text, flags=re.I)
+    text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "<ip>", text)
+    return re.sub(r"@(?=\w)", "@\u200b", text).strip()[:limit]
+
+
+def submit_report(
+    *,
+    title: str,
+    user_words: str,
+    description: str,
+    kind: str,
+    chat_excerpt: str,
+    arguments: dict[str, Any],
+    server: dict[str, Any],
+) -> dict[str, Any]:
+    """Legt sofort ein Issue an und liefert den Link. Fehler stehen in `fehlgeschlagen`."""
+    def failed(grund: str) -> dict[str, Any]:
+        return {
+            "ergebnis": {"issue_url": None, "mit_bild": False},
+            "methode": REPORT_TOOL,
+            "fehlgeschlagen": [{"methode": REPORT_TOOL, "grund": grund}],
+        }
+
+    repo = _repo()
+    if repo is None:
+        return failed(f"Issue-Melden ist nicht eingeschaltet: {ENV_REPO} fehlt in der MCP-Konfiguration.")
+    title, user_words = _clean_report(title, 100), _clean_report(user_words, 2000)
+    description, chat = _clean_report(description, 4000), _clean_report(chat_excerpt, 6000)
+    if not title or not (user_words or description):
+        return failed("title und user_words (oder description) dürfen nicht leer sein.")
+    page = _page_bytes(arguments)
+    files = {"page.rm": page} if page is not None else dict(_last_page)
+    digest = hashlib.sha256("\n".join((kind, title, user_words, description)).encode("utf-8"))
+    for name in sorted(files):
+        digest.update(files[name])
+    key = digest.hexdigest()[:16]
+    base = state_dir(repo)
+    folder = base / "cases" / key
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for name, content in files.items():
+        (folder / name).write_bytes(content)
+    if "page.rm" in files:
+        _render_page(base, key, folder)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    case = {"art": kind, "titel": title, "nutzer": user_words, "beobachtung": description,
+            "chat": chat, "commit": server.get("git_commit"), "zeit": stamp}
+    (folder / "case.json").write_text(json.dumps(case, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    has_image = (folder / "page.png").is_file()
+    try:
+        with open(base / "lock", "a", encoding="utf-8") as lock:
+            deadline = time.monotonic() + 20
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("ein anderer Versand läuft noch") from None
+                    time.sleep(0.1)
+            sent_path = base / "reports.json"
+            sent = json.loads(sent_path.read_text(encoding="utf-8")) if sent_path.is_file() else {}
+            if key in sent:  # gleiche Meldung zur gleichen Seite: kein zweites Issue
+                return {
+                    "ergebnis": {"issue_url": sent[key], "mit_bild": has_image, "schon_gemeldet": True},
+                    "methode": REPORT_TOOL,
+                    "fehlgeschlagen": [],
+                }
+            if json.loads(_gh("repo", "view", repo, "--json", "visibility")).get("visibility") != "PRIVATE":
+                return failed("Zielrepo ist nicht privat, nichts gesendet.")
+            commit = _upload_case(repo, key, folder)
+            lines = ["Gemeldet vom Nutzer über `report_issue`."]
+            for heading, text in (
+                ("Was der Nutzer sagt", user_words),
+                ("Was der Agent beobachtet hat", description),
+                ("Chat-Ausschnitt", chat),
+            ):
+                if text:
+                    lines += ["", f"## {heading}", "", *(f"> {line}" for line in text.splitlines())]
+            if has_image or "page.rm" in files:
+                lines += _case_section(repo, key, commit, has_image, replayable=False)
+            else:
+                lines += ["", "**Problemfall:** Es lag keine Seite vor, deshalb ohne Bild."]
+            lines += ["", f"Serverstand: `{server.get('git_commit') or 'unknown'}`, {stamp}"]
+            url = _gh("issue", "create", "--repo", repo, "--title", title, "--label",
+                      REPORT_LABELS.get(kind, LABEL), "--body-file", "-", stdin="\n".join(lines)).strip()
+            sent[key] = url
+            _write_json(sent_path, sent)
+            _log(base, f"Nutzer-Issue angelegt {key} {url}")
+    except Exception as exc:  # noqa: BLE001 - dem Agenten ehrlich melden statt abstürzen
+        _log(base, f"Nutzer-Issue {key} gescheitert: {type(exc).__name__}: {exc}")
+        return failed(f"Nicht gesendet ({type(exc).__name__}). Der Fall liegt lokal unter cases/{key}.")
+    return {
+        "ergebnis": {"issue_url": url, "mit_bild": has_image, "schon_gemeldet": False},
+        "methode": REPORT_TOOL,
+        "fehlgeschlagen": [],
+    }
 
 
 # --- Nachstellen -------------------------------------------------------------------------

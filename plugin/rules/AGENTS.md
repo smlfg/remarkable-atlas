@@ -21,6 +21,10 @@ Gilt für jeden Agenten mit diesem Plugin. Ergänzt das Lernfreigabe-Gate im üb
 - Auf dem **Dateiweg**: `read_page` mit `device_page_path`, optional **`wait_for_save_s`**, Antwortfelder **`save_status`** / **`previous_sha256`** auswerten; ehrlich **„noch nicht gespeichert“** melden, bis die `.rm` den Strich trägt.
 - Persistierte **`.rm` auf dem Gerät** bleibt die Bestätigung; Stiftstrom ergänzt nur die Wartezeit — ersetzt Undo/Lasso nicht.
 
+## 2a. „Issue“ heißt: sofort einreichen
+
+- Sagt Samuel **„Issue“** oder „melde das“: **`report_issue`** aufrufen, ohne Rückfrage. Seine Worte wörtlich in `user_words`, deine Beobachtung in `description`, die letzten Nachrichten in `chat_excerpt`. Das Bild der zuletzt gelesenen Seite hängt automatisch an. Danach nur den Link nennen und weitermachen.
+
 ## 3. Sicheres Schreiben
 
 - Standard **`delivery="file"`** auf **Kopien** lokaler `.rm`-Dateien; **kein** Default `live_inject`.
