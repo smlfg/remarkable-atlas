@@ -1,0 +1,12 @@
+{
+  "name": "remarkable-atlas",
+  "displayName": "reMarkable Atlas",
+  "description": "MCP-Server für reMarkable Paper Pro: Tablet-Health, Lesen/OCR, sicheres Schreiben und Datei-Workflows. Skills und Sicherheitsregeln sind als ein installierbares Paket gebündelt.",
+  "version": "0.1.0",
+  "author": "Samuel Fleig",
+  "suggestedPrompts": [
+    "Führe einen Health-Check mit remarkable-atlas aus und fasse Transport und Erreichbarkeit kurz auf Deutsch zusammen.",
+    "Lies eine lokale .rm-Seite mit read_page im Summary-Modus (include_strokes=false) und nenne die wichtigsten Zeilen-IDs.",
+    "Erstelle ein Übungsblatt als Plan, prüfe annotate_page bzw. push_page_safe zuerst mit dry_run=true, und erkläre die Gates vor einem echten Upload."
+  ]
+}

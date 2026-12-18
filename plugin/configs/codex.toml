@@ -1,0 +1,3 @@
+[mcp_servers.remarkable-atlas]
+command = "/Users/samuelfleig/Projects/01_WORK/Remarkable/atlas/plugin/scripts/run_mcp.sh"
+args = []
