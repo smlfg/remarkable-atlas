@@ -68,7 +68,7 @@ Eine parallele OpenCode-Session bereitet ein eingefrorenes Gold-Evaluierungsset 
    - An `atlas`-HEAD `e6aa391` laufen alle **82 Modul-/Integrationstests grün**, aber die in `SPEC.md` Abschnitt 0 dokumentierten Produkt-Lücken (Summary-Limit ohne `stroke_ids`-Ballast, echte Confidence statt Konstanten/`SequenceMatcher`, Zeilen-Index-/Textsuche-Ziele, Dry-Run-Vorschau-PNG + Begründungen, Transport-Kopplung, Chat-E2E je Tool) sind **noch offen**.
 3. **Transport / SSH:**
    Host-Alias `remarkable-wlan` fehlt noch in `~/.ssh/config`; WLAN auf dem Tablet lehnte zuletzt Port 22 ab (`Connection refused`), Tailscale war `offline`.
-4. **Privacy-Bereinigung:**
-   Corpus-Seiten **15** (`15_bruegge_phase_noten_curve.rm`) und **19** (`19_vw_logo_konsum_sketch.rm`) per `git-filter-repo` aus Produkt-Repo-Historie entfernen und Tags sauber neu setzen, bevor jemals auf `PUBLIC` umgestellt wird.
+4. **Sichtbarkeit:**
+   Produkt-Repo bleibt `PRIVATE`; Umstellung entscheidet nur Samuel.
 5. **Goldset-Manifest:**
    Pfad der parallelen OpenCode-Session ist aktuell `UNKNOWN`.

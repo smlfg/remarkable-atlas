@@ -25,13 +25,13 @@ Zielangaben müssen zu `read_page`-IDs passen (siehe `SPEC.md` im Atlas-Worktree
 
 - **`text_confidence: null`** und **`uncertain: true`**: Text **nicht** als gesichert ausgeben; im Tutor nicht als Fehler „beweisen“.
 - `agreement` ≠ fachliche Richtigkeit — immer Bild + Kontext.
-- Corpus-Privacy: Seiten **15** und **19** nicht in öffentliche Artefakte übernehmen.
 
 ## Live-Stift (BP-01, parallel zu read_page)
 
 Wenn Samuel **gerade** auf der offenen Seite schreibt und die `.rm` noch nachhängt:
 
 - `watch_pen_start` → `watch_pen_read` (während des Schreibens) → `watch_pen_stop`
+- `watch_pen_read` liefert den Abschnitt nach einer Schreibpause (`wait_for_pause_s`, Standard 3 s). Nicht nach „fertig“ fragen; für den nächsten Abschnitt erneut aufrufen.
 
 Details: `BEKANNTE-PROBLEME.md` im Worktree und ADR-010 unter `/Users/samuelfleig/Projects/01_WORK/Remarkable/CherryPicking/docs/adr/010-live-read-from-pen-stream.md`.
 
