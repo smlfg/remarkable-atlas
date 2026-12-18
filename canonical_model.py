@@ -259,6 +259,18 @@ class Token(BaseModel):
     provenance: Provenance
 
 
+class OcrAttempt(BaseModel):
+    """Ein einzelner OCR-/VLM-Leseversuch für eine Zeile (Multi-Engine-Protokoll)."""
+
+    engine: str
+    source: ReaderSource
+    text: str = ""
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    duration_ms: float | None = Field(default=None, ge=0.0)
+    error: str | None = None
+    agreed_with: list[str] = Field(default_factory=list)
+
+
 class Line(BaseModel):
     """Eine Zeile (z. B. Textzeile oder Gleichungsschritt)."""
 
@@ -274,6 +286,7 @@ class Line(BaseModel):
     agreed: bool = False
     unreadable: bool = False
     provenance: Provenance
+    ocr_attempts: list[OcrAttempt] = Field(default_factory=list)
 
 
 class Block(BaseModel):
@@ -475,6 +488,7 @@ class CanonicalPage(BaseModel):
     bbox: BBox
     regions: list[Region] = Field(default_factory=list)
     strokes: list[CanonicalStroke] = Field(default_factory=list)
+    stroke_count: int | None = Field(default=None, ge=0)
     typed_text: str = ""
     has_text_block: bool = False
     png_path: str | None = None
@@ -482,6 +496,8 @@ class CanonicalPage(BaseModel):
 
     @model_validator(mode="after")
     def _validate_region_stroke_refs(self) -> "CanonicalPage":
+        if not self.strokes and self.stroke_count is not None and self.stroke_count > 0:
+            return self
         known = {s.id for s in self.strokes}
         for reg in self.regions:
             missing = [sid for sid in reg.stroke_ids if sid not in known]
@@ -490,6 +506,23 @@ class CanonicalPage(BaseModel):
                     f"Region '{reg.id}' referenziert unbekannte stroke_ids: {missing[:5]}"
                 )
         return self
+
+    def compact_dump(self, *, include_strokes: bool = False) -> dict[str, Any]:
+        """Kompakte Darstellung für MCP-Antworten ohne Roh-Striche (Standard).
+
+        Setzt ``stroke_count`` und leert ``strokes`` bei ``include_strokes=False``,
+        während ``regions -> blocks -> lines -> ocr_attempts`` vollständig erhalten
+        bleiben und weiterhin über ``CanonicalPage.model_validate`` validieren.
+        """
+        data = self.model_dump()
+        data["stroke_count"] = (
+            len(self.strokes)
+            if self.strokes
+            else (self.stroke_count if self.stroke_count is not None else 0)
+        )
+        if not include_strokes:
+            data["strokes"] = []
+        return data
 
     def region_strokes(self, region_id: str) -> list[CanonicalStroke]:
         by_id = {s.id: s for s in self.strokes}
