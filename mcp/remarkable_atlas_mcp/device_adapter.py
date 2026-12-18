@@ -22,6 +22,12 @@ NOT_YET_SAVED_HINT = (
     "(Live-Stiftstrom, ADR-010) oder warte bzw. schließe das Notizbuch kurz."
 )
 
+EMPTY_PAGE_HINT = (
+    "Seite ist leer (noch nichts geschrieben): sie steht im Notizbuch, hat aber noch keine "
+    ".rm-Datei. Falls gerade geschrieben wurde: xochitl speichert verzögert (oft 10–79 s, BP-01) — "
+    "mit wait_for_save_s erneut lesen oder watch_pen_start/watch_pen_read nutzen."
+)
+
 SshRunner = Callable[[str, str, float], tuple[int, str, str]]
 ScpRunner = Callable[[str, str, str, float], tuple[int, str]]
 HealthRunner = Callable[..., dict[str, Any]]
@@ -184,6 +190,31 @@ def _validate_device_page_path(device_page_path: str) -> str | None:
     if not normalized.startswith(prefix):
         return f"Pfad muss unter {XOCHITL_DIR} liegen"
     return None
+
+
+def _missing_page_state(
+    device_page_path: str,
+    run_ssh: Callable[[str], tuple[int, str, str]],
+) -> str | None:
+    """Nur lesend: 'empty' (in .content, keine .rm), 'unknown' (nicht in .content), sonst None."""
+    page = Path(device_page_path)
+    if not (UUID_RE.fullmatch(page.stem) and UUID_RE.fullmatch(page.parent.name)):
+        return None
+    content_path = shlex.quote(f"{page.parent}.content")
+    code, out, _err = run_ssh(
+        f"if [ -e {shlex.quote(device_page_path)} ]; then echo present; "
+        f"else echo absent; cat {content_path}; fi"
+    )
+    state, _, raw = out.partition("\n")
+    if code != 0 or state.strip() != "absent":
+        return None
+    try:
+        content = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(content, dict):
+        return None
+    return "empty" if page.stem in _page_ids(content) else "unknown"
 
 
 def _parse_sha_mtime(stdout: str) -> tuple[str | None, int | None]:
@@ -418,9 +449,32 @@ def fetch_device_page_impl(
             return None, None, "sha256 nicht parsebar"
         return sha, mtime, ""
 
+    polls = 0
+    waited_s = 0.0
     remote_sha, remote_mtime, meta_err = _remote_meta()
+    missing = None
     if meta_err:
-        fehlgeschlagen.append({"methode": "ssh.sha256", "grund": meta_err})
+        missing = _missing_page_state(
+            device_page_path, lambda cmd: run_ssh(selected_host, cmd, timeout_s)
+        )
+    if missing == "empty" and wait_for_save_s > 0:
+        # Der erste Strich kann noch ungespeichert sein (BP-01).
+        deadline = time.monotonic() + wait_for_save_s
+        while meta_err and time.monotonic() < deadline:
+            sleep(poll_interval_s)
+            waited_s += poll_interval_s
+            polls += 1
+            remote_sha, remote_mtime, meta_err = _remote_meta()
+        if meta_err:
+            # Die letzte Abfrage kann auch an der Verbindung gescheitert sein.
+            missing = _missing_page_state(
+                device_page_path, lambda cmd: run_ssh(selected_host, cmd, timeout_s)
+            )
+    if meta_err:
+        if missing == "unknown":
+            meta_err = f"{meta_err} (Seite steht nicht in der .content-Datei des Notizbuchs)"
+        if missing != "empty":
+            fehlgeschlagen.append({"methode": "ssh.sha256", "grund": meta_err})
         return {
             "ergebnis": {
                 "local_rm_path": None,
@@ -429,17 +483,15 @@ def fetch_device_page_impl(
                 "sha256": None,
                 "remote_mtime": None,
                 "size_bytes": None,
-                "save_status": None,
-                "polls": 0,
-                "waited_s": 0.0,
-                "hinweis": None,
+                "save_status": "empty_page" if missing == "empty" else None,
+                "polls": polls,
+                "waited_s": waited_s,
+                "hinweis": EMPTY_PAGE_HINT if missing == "empty" else None,
             },
             "methode": "ssh.snapshot",
             "fehlgeschlagen": fehlgeschlagen,
         }
 
-    polls = 0
-    waited_s = 0.0
     hash_changed = False
 
     if previous_sha256 is not None and remote_sha == previous_sha256 and wait_for_save_s > 0:

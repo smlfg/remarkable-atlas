@@ -17,10 +17,12 @@ from typing import Any, Literal
 from mcp import types
 from mcp.server import MCPServer
 
-from remarkable_atlas_mcp import transport
+from remarkable_atlas_mcp import issue_reporter, transport
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SERVER_STARTED_AT = datetime.now(timezone.utc).isoformat()
+# Beim Start eingefroren: ein späterer Commit im Ordner ist nicht der geladene Code.
+_SERVER_META = transport.server_metadata(repo_root=_REPO_ROOT, started_at=_SERVER_STARTED_AT)
 _UNDERLINE_ROOT = Path("/Users/samuelfleig/Projects/01_WORK/Remarkable/underline")
 
 _LIVE_PATH_MARKERS = (
@@ -959,7 +961,21 @@ def annotate_page_impl(
     }
 
 
-server = MCPServer("remarkable-atlas", instructions=_INSTRUCTIONS)
+class _AtlasServer(MCPServer):
+    """Einzige Einhängestelle fürs Fehler-Melden; gilt für jedes registrierte Tool."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        tool = self._tool_manager.get_tool(name)
+        try:
+            result = await super().call_tool(name, arguments, context)
+        except Exception as exc:
+            issue_reporter.observe(tool, arguments, server=_SERVER_META, error=exc)
+            raise
+        issue_reporter.observe(tool, arguments, server=_SERVER_META, result=result)
+        return result
+
+
+server = _AtlasServer("remarkable-atlas", instructions=_INSTRUCTIONS)
 
 
 @server.tool()
@@ -967,8 +983,7 @@ def health(timeout_s: float = 3.0) -> dict:
     """SSH-Erreichbarkeit des Tablets (usb, dann wlan, dann tailscale) inkl. Server-Metadaten."""
     return transport.check_health(
         timeout_s=timeout_s,
-        started_at=_SERVER_STARTED_AT,
-        repo_root=_REPO_ROOT,
+        server=_SERVER_META,
     )
 
 
@@ -1001,6 +1016,34 @@ def _page_summary(page: dict, include_strokes: bool) -> None:
                     line["provenance"]["text_confidence"] = None
                 for attempt in line.get("ocr_attempts") or []:
                     attempt["confidence"] = None
+
+
+def _empty_page_result(snap_res: dict[str, Any]) -> types.CallToolResult:
+    """Angelegte, nie beschriebene Seite: gültiges leeres Ergebnis ohne Bild."""
+    snapshot = snap_res["ergebnis"]
+    metrics = {"snapshot": snapshot}
+    payload = {
+        "ergebnis": {
+            "page": {"elements": [], "regions": [], "stroke_count": 0},
+            "text": "",
+            "png_path": None,
+            "image": None,
+            "text_confidence": None,
+            "uncertain": False,
+            "stroke_count": 0,
+            "elements": [],
+            "save_status": snapshot["save_status"],
+            "hinweis": snapshot["hinweis"],
+            "metrics": metrics,
+        },
+        "methode": snap_res["methode"],
+        "fehlgeschlagen": snap_res["fehlgeschlagen"],
+        "metrics": metrics,
+    }
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return types.CallToolResult(
+        content=[types.TextContent(type="text", text=text)], structured_content=payload
+    )
 
 
 @server.tool()
@@ -1038,6 +1081,8 @@ def read_page(
             timeout_s=timeout_s,
         )
         snap_data = snap_res.get("ergebnis") or {}
+        if snap_data.get("save_status") == "empty_page":
+            return _empty_page_result(snap_res)
         if not snap_data.get("local_rm_path"):
             err_json = json.dumps(snap_res, ensure_ascii=False, separators=(",", ":"))
             return types.CallToolResult(
@@ -1480,6 +1525,7 @@ def watch_pen_stop() -> dict:
 
 
 def main() -> None:
+    issue_reporter.send_pending()
     server.run(transport="stdio")
 
 
