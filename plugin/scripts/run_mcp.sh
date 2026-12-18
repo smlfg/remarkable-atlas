@@ -7,13 +7,14 @@ SCRIPT_DIR="$(
     "${SCRIPT_SOURCE}"
 )"
 PLUGIN_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-DEFAULT_MCP_DIR="$(cd "${PLUGIN_DIR}/../mcp" && pwd)"
+DEFAULT_MCP_DIR="${PLUGIN_DIR}/../mcp"
 FALLBACK_MCP_DIR="/Users/samuelfleig/Projects/01_WORK/Remarkable/atlas/mcp"
 
 MCP_DIR="${REMARKABLE_ATLAS_MCP_DIR:-${DEFAULT_MCP_DIR}}"
 if [[ ! -d "${MCP_DIR}" ]]; then
   MCP_DIR="${FALLBACK_MCP_DIR}"
 fi
+MCP_DIR="$(cd "${MCP_DIR}" && pwd)"
 
 PYTHON_BIN="${REMARKABLE_ATLAS_PYTHON:-/Users/samuelfleig/venvs/global/bin/python3}"
 

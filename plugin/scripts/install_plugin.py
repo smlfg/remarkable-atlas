@@ -405,13 +405,13 @@ def validate_bundle(
 def apply_symlink(source_dir: Path, target: Path) -> None:
     """Create or replace symlink target -> source_dir (never touches config.json)."""
     source = source_dir.resolve()
-    target = target.expanduser().resolve()
+    target = Path(os.path.abspath(os.path.expanduser(str(target))))
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists() and not target.is_symlink():
+    if os.path.lexists(target) and not target.is_symlink():
         raise RuntimeError(
             f"Ziel existiert und ist kein Symlink (nichts überschreiben): {target}"
         )
-    if target.is_symlink() or target.is_file():
+    if target.is_symlink():
         target.unlink()
     target.symlink_to(source)
 

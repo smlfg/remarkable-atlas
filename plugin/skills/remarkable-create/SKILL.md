@@ -27,7 +27,7 @@ Vor inhaltlicher Arbeit die Claude-Skills lesen und einhalten:
 - `blatt-layout-remarkable` — lesbar auf dem Papier-Tablet
 - `blatt-abnahme` — Owner-Abnahme vor Freigabe
 
-Pfade (falls direkt nötig): `/Users/samuelfleig/.claude/skills/<name>/SKILL.md`.
+Pfade (harness-neutral, lokal verifiziert): `/Users/samuelfleig/Projects/02_STUDIUM/skills/` (jeweils `<skill-ordner>/SKILL.md`).
 
 ## Ablauf
 
