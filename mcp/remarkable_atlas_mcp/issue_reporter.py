@@ -5,7 +5,9 @@ Zwei Hälften in einer Datei:
 * `observe()` läuft im Serverprozess: entscheidet, ob ein Ergebnis meldepflichtig ist,
   entfernt Argumentwerte, Pfade und IDs und legt ein Ereignis in die lokale Ablage.
 * `drain()` läuft losgelöst (`python -I issue_reporter.py`): prüft Sichtbarkeit, sucht
-  Dubletten, legt das Issue an.
+  Dubletten, lädt den Problemfall hoch (Bild, Seitendatei, Aufruf), legt das Issue an.
+
+Nachstellen: `python -m remarkable_atlas_mcp.issue_reporter <Ordner mit case.json>`.
 
 Standard AUS. Aktiv nur mit `REMARKABLE_ATLAS_ISSUE_REPO=owner/name`.
 Nur Standardbibliothek, weil der Versand ohne PYTHONPATH startet. Nie auf stdout schreiben.
@@ -14,6 +16,7 @@ Nur Standardbibliothek, weil der Versand ohne PYTHONPATH startet. Nie auf stdout
 from __future__ import annotations
 
 import ast
+import base64
 import fcntl
 import getpass
 import hashlib
@@ -39,6 +42,15 @@ MAX_SPOOL = 200
 MAX_EVENTS_PER_CALL = 5
 GH_TIMEOUT_S = 30.0
 LABEL = "bug"
+CASE_BRANCH = "issue-cases"
+MAX_PAGE_BYTES = 10_000_000
+SNAPSHOT_DIR = "/tmp/remarkable_atlas_snapshots"  # Standard-Cache von read_page(device_page_path)
+_REMOVED = "<entfernt>"
+# Nur diese Texte dürfen im Problemfall stehen; Namen, Pfade und freier Text nie.
+_CASE_STRINGS = {
+    "gesture", "ocr_mode", "mode", "delivery", "engine", "engines", "kind", "color", "tool",
+    "default_content_type", "element_id", "query",
+}
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _CANONICAL = _PACKAGE_DIR.parents[1] / "canonical_model.py"
@@ -222,7 +234,41 @@ def _write_json(path: Path, data: Any) -> None:
     os.replace(tmp, path)
 
 
+def _discard(path: Path) -> None:
+    path.with_suffix(".rm").unlink(missing_ok=True)
+    path.unlink(missing_ok=True)
+
+
 # --- Serverseite -------------------------------------------------------------------------
+def _case_value(value: Any, key: str = "") -> Any:
+    """Aufruf zum Nachstellen: Zahlen, Schalter und Geometrie ja, freie Texte und Pfade nein."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _case_value(v, str(k)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_case_value(item, key) for item in value]
+    text = str(value)
+    allowed = key in _CASE_STRINGS and len(text) <= 80 and not re.search(r"[/\\]", text)
+    return text if allowed else _REMOVED
+
+
+def _page_bytes(arguments: Any) -> bytes | None:
+    """Die Seite, um die es ging: lokale Datei oder der eben geholte Geräte-Snapshot."""
+    arguments = arguments or {}
+    candidates = [Path(str(arguments[k])) for k in ("rm_path", "local_base_rm") if arguments.get(k)]
+    if not candidates and arguments.get("device_page_path"):
+        cache = Path(str(arguments.get("cache_dir") or SNAPSHOT_DIR))
+        stem = Path(str(arguments["device_page_path"])).stem
+        fresh = [f for f in cache.glob("*.rm") if f.name.startswith(f"{stem}_")]
+        fresh = [f for f in fresh if time.time() - f.stat().st_mtime < 600]
+        candidates = sorted(fresh, key=lambda f: f.stat().st_mtime, reverse=True)[:1]
+    for path in candidates:
+        if path.suffix == ".rm" and path.is_file() and path.stat().st_size <= MAX_PAGE_BYTES:
+            return path.read_bytes()
+    return None
+
+
 _FAILURE_HINT = re.compile(r'"fehlgeschlagen"\s*:\s*\[\s*\{')
 
 
@@ -345,8 +391,19 @@ def observe(
                 "gestartet": str(server.get("started_at") or "unknown"),
                 "zeit": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             }
+            try:
+                page = _page_bytes(arguments)
+            except OSError:
+                page = None
+            if page is not None:
+                given = {k: v for k, v in (arguments or {}).items() if k in known}
+                common["aufruf"] = _case_value(given)
             for event in events:
-                _write_json(spool / f"{time.time_ns()}-{uuid.uuid4().hex}.json", {**common, **event})
+                target = spool / f"{time.time_ns()}-{uuid.uuid4().hex}.json"
+                if page is not None:
+                    # Seite zuerst: ohne das Ereignis rührt der Versand sie nicht an.
+                    target.with_suffix(".rm").write_bytes(page)
+                _write_json(target, {**common, **event})
         _spawn_sender(base)
     except Exception as exc:  # noqa: BLE001 - Meldung darf den Toolaufruf nie stören
         try:
@@ -408,7 +465,94 @@ def _marker(fp: str) -> str:
     return f"atlas-fingerprint:{fp}"
 
 
-def build_issue(event: dict[str, Any], fp: str) -> tuple[str, str]:
+_RENDER = (
+    "import sys; sys.path.append(sys.argv[1]); "
+    "from remarkable_atlas_mcp import read_adapter as ra; "
+    "ra.render_page_png(ra._load_canonical().from_rm_file(sys.argv[2]), sys.argv[3], scale=0.5)"
+)
+
+
+def _build_case(base: Path, event: dict[str, Any], fp: str, page: Path) -> Path:
+    """Problemfall lokal zusammenstellen: page.rm, case.json und, wenn renderbar, page.png."""
+    folder = base / "cases" / fp
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (folder / "page.png").unlink(missing_ok=True)
+    shutil.copyfile(page, folder / "page.rm")
+    keys = ("tool", "aufruf", "art", "methode", "grund", "commit", "zeit")
+    case = {"fingerabdruck": fp, **{key: event.get(key) for key in keys}}
+    (folder / "case.json").write_text(json.dumps(case, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    try:
+        # Eigener Prozess: eine kaputte Seite darf den Versand nicht mitreißen.
+        subprocess.run(
+            [sys.executable, "-I", "-c", _RENDER, str(_PACKAGE_DIR.parent),
+             str(folder / "page.rm"), str(folder / "page.png")],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=60, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        (folder / "page.png").unlink(missing_ok=True)
+        _log(base, f"Bild für {fp} nicht renderbar: {type(exc).__name__}")
+    return folder
+
+
+def _upload_case(repo: str, fp: str, folder: Path) -> str:
+    """Ein Commit auf einem eigenen Branch ohne gemeinsame Historie; liefert den Commit."""
+    def api(method: str, path: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+        args = ["api", "--method", method, f"repos/{repo}/git/{path}"]
+        raw = _gh(*args, "--input", "-", stdin=json.dumps(data)) if data else _gh(*args)
+        return json.loads(raw)
+
+    try:
+        parent = api("GET", f"ref/heads/{CASE_BRANCH}")["object"]["sha"]
+    except RuntimeError as exc:
+        if "404" not in str(exc):
+            raise
+        parent = None
+    entries = []
+    for name in ("page.png", "page.rm", "case.json"):
+        if (folder / name).is_file():
+            content = base64.b64encode((folder / name).read_bytes()).decode("ascii")
+            blob = api("POST", "blobs", {"content": content, "encoding": "base64"})["sha"]
+            entries.append({"path": f"{fp}/{name}", "mode": "100644", "type": "blob", "sha": blob})
+    tree: dict[str, Any] = {"tree": entries}
+    if parent:
+        tree["base_tree"] = api("GET", f"commits/{parent}")["tree"]["sha"]
+    commit = api("POST", "commits", {
+        "message": f"Problemfall {fp}",
+        "tree": api("POST", "trees", tree)["sha"],
+        "parents": [parent] if parent else [],
+    })["sha"]
+    if parent:
+        api("PATCH", f"refs/heads/{CASE_BRANCH}", {"sha": commit})
+    else:
+        api("POST", "refs", {"ref": f"refs/heads/{CASE_BRANCH}", "sha": commit})
+    return commit
+
+
+def _case_section(repo: str, fp: str, commit: str, has_image: bool) -> list[str]:
+    root = f"https://github.com/{repo}"
+    image = (
+        f"![Seite beim Fehler]({root}/blob/{commit}/{fp}/page.png?raw=true)"
+        if has_image
+        else "Die Seite ließ sich nicht als Bild darstellen, die Seitendatei liegt aber bei."
+    )
+    return [
+        "",
+        "## Problemfall",
+        "",
+        image,
+        "",
+        f"Bild, Seitendatei und Aufruf: [{fp}]({root}/tree/{commit}/{fp})",
+        "",
+        "**Nachstellen** (im Ordner `mcp/`; Ausgang 1 = Fehler noch da, 0 = gelöst, 2 = anderer Fehler)",
+        "```bash",
+        f"git fetch origin {CASE_BRANCH} && mkdir -p /tmp/cases && git archive {commit} {fp} | tar -x -C /tmp/cases",
+        f"python3 -m remarkable_atlas_mcp.issue_reporter /tmp/cases/{fp}",
+        "```",
+    ]
+
+
+def build_issue(event: dict[str, Any], fp: str, case: list[str] | None = None) -> tuple[str, str]:
     title = f"[MCP-Auto] {event['tool']} · {event['methode']} · {event['grund']}"
     title = title if len(title) <= 120 else title[:119] + "…"
     dirty = {True: " (mit lokalen Änderungen)", False: " (sauber)"}.get(event.get("dirty"), "")
@@ -431,9 +575,10 @@ def build_issue(event: dict[str, Any], fp: str) -> tuple[str, str]:
     ]
     if event.get("traceback"):
         lines += ["", "**Traceback (nur Paketcode)**", "```text", *event["traceback"], "```"]
+    lines += case or ["", "**Problemfall:** keiner, bei diesem Aufruf lag keine lesbare Seite vor."]
     lines += [
         "",
-        "Werte, Pfade, IDs und erkannter Text sind entfernt. Wiederholungen werden nur lokal gezählt. "
+        "Im Text sind Werte, Pfade, IDs und erkannter Text entfernt. Wiederholungen werden nur lokal gezählt. "
         "Mit „Close as not planned“ wird dieser Fehler dauerhaft stummgeschaltet.",
         "",
         f"<!-- {_marker(fp)} -->",
@@ -486,7 +631,7 @@ def _process(base: Path, repo: str, files: list[Path]) -> None:
             fp = fingerprint(event["tool"], event["methode"], event["grund"])
         except (OSError, ValueError, KeyError, TypeError) as exc:
             _log(base, f"Ereignis unlesbar, verworfen: {type(exc).__name__}")
-            path.unlink(missing_ok=True)
+            _discard(path)
             continue
         groups.setdefault(fp, (event, []))[1].append(path)
     if not groups:
@@ -504,7 +649,7 @@ def _process(base: Path, repo: str, files: list[Path]) -> None:
         record.update(anzahl=record["anzahl"] + len(paths), zuletzt=now, **extra)
         _write_json(state_path, state)
         for path in paths:
-            path.unlink(missing_ok=True)
+            _discard(path)
 
     for fp, (event, paths) in groups.items():
         now = time.time()
@@ -523,6 +668,16 @@ def _process(base: Path, repo: str, files: list[Path]) -> None:
             settle(fp, paths)
             _log(base, f"Bereinigung unvollständig, {fp} nicht gesendet")
             continue
+        page = next((p.with_suffix(".rm") for p in paths if p.with_suffix(".rm").is_file()), None)
+        if page is not None:
+            folder = _build_case(base, event, fp, page)
+            try:
+                commit = _upload_case(repo, fp, folder)
+                section = _case_section(repo, fp, commit, (folder / "page.png").is_file())
+            except Exception as exc:  # noqa: BLE001 - das Issue ist wichtiger als der Anhang
+                _log(base, f"Problemfall {fp} nicht hochgeladen: {type(exc).__name__}: {exc}")
+                section = ["", f"**Problemfall:** Hochladen gescheitert, liegt lokal unter `cases/{fp}`."]
+            title, body = build_issue(event, fp, section)
         url = _gh("issue", "create", "--repo", repo, "--title", title,
                   "--label", LABEL, "--body-file", "-", stdin=body).strip()
         state["angelegt"].append(now)
@@ -554,5 +709,53 @@ def drain() -> None:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
+# --- Nachstellen -------------------------------------------------------------------------
+def replay(folder: str | Path) -> int:
+    """Problemfall erneut ausführen. 1 = gleicher Fehler, 0 = gelöst, 2 = anderer Fehler."""
+    import asyncio
+    import tempfile
+
+    os.environ.pop(ENV_REPO, None)  # Nachstellen legt nie ein Issue an
+    from remarkable_atlas_mcp import server as srv
+
+    folder = Path(folder).resolve()
+    case = json.loads((folder / "case.json").read_text(encoding="utf-8"))
+    tool = srv.server._tool_manager.get_tool(case["tool"])
+    known = set(tool.parameters.get("properties") or {})
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(tmp) / "page.rm"
+        shutil.copyfile(folder / "page.rm", page)
+        arguments: dict[str, Any] = {}
+        for key, value in (case.get("aufruf") or {}).items():
+            if key in {"rm_path", "device_page_path"}:
+                arguments["rm_path"] = str(page)
+            elif key in {"local_base_rm", "local_out_rm"}:
+                arguments[key] = str(page)
+            elif key.endswith(("_out_path", "_rm_path", "_png_path")) and value == _REMOVED:
+                arguments[key] = str(Path(tmp) / f"{key}.out")
+            elif value != _REMOVED:
+                arguments[key] = value
+        if case["tool"] in {"push_page_safe", "draw_live_evdev"}:
+            arguments["dry_run"] = True  # beim Nachstellen nie aufs Tablet schreiben
+            if "device_page_path" in known:
+                arguments["device_page_path"] = "/home/root/.local/share/remarkable/xochitl/replay.rm"
+        try:
+            events = _failures(asyncio.run(srv.server.call_tool(case["tool"], arguments)), arguments)
+        except Exception as exc:  # noqa: BLE001
+            events = [_exception_event(exc, arguments, known)]
+    words, constants = _vocabulary()
+    found = [_finalize(event, words, constants) for event in events]
+    if any(fingerprint(case["tool"], e["methode"], e["grund"]) == case["fingerabdruck"] for e in found):
+        print(f"FEHLER NOCH DA: {case['tool']} · {case['grund']}")
+        return 1
+    if found:
+        print("ANDERER FEHLER: " + "; ".join(f"{e['methode']} · {e['grund']}" for e in found))
+        return 2
+    print(f"GELÖST: {case['tool']} läuft mit diesem Problemfall ohne Fehler")
+    return 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        raise SystemExit(replay(sys.argv[1]))
     drain()

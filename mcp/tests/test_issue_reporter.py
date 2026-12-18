@@ -42,6 +42,24 @@ elif args[:2] == ["issue", "create"]:
                  title=args[args.index("--title") + 1], label=args[args.index("--label") + 1])
     (store / f"{{issue['number']}}-{{os.getpid()}}.json").write_text(json.dumps(issue))
     print("https://example.invalid/issues/1")
+elif args[0] == "api":
+    if (root / "api_broken").exists():
+        sys.exit("gh: kaputt (HTTP 500)")
+    method, path = args[2], args[3].split("/git/")[1]
+    data = json.loads(sys.stdin.read()) if "--input" in args else None
+    ref = root / "ref"
+    if method == "GET" and path.startswith("ref/"):
+        if not ref.exists():
+            sys.exit("gh: Not Found (HTTP 404)")
+        print(json.dumps({{"object": {{"sha": ref.read_text()}}}}))
+    elif method == "GET":
+        print(json.dumps({{"tree": {{"sha": "t0"}}}}))
+    else:
+        n = len(list(root.glob("api-*"))) + 1
+        (root / f"api-{{n:03d}}.json").write_text(json.dumps([method, path, data]))
+        if "refs" in path:
+            ref.write_text(data["sha"])
+        print(json.dumps({{"sha": f"{{n:040x}}"}}))
 else:
     sys.exit(2)
 '''
@@ -479,3 +497,102 @@ def test_live_pen_disconnect_and_bounds_are_expected(methode, grund):
 
     assert ir.is_expected(methode, grund)
     assert not ir.is_expected("GuardedPenStream", "unerwartete Ausgabe statt Bereit-Marker")
+
+
+# --- Problemfall -------------------------------------------------------------------------
+CORPUS_PAGE = next((MCP_DIR.parent / "corpus" / "pages").glob("01_*.rm"))
+
+
+def uploads(gh) -> list:
+    return [json.loads(p.read_text()) for p in sorted(gh.root.glob("api-*.json"))]
+
+
+def provoke(monkeypatch, rm: Path, **extra) -> None:
+    """render_crop mit festem Fehler auf einer echten Seite."""
+    tool = srv.server._tool_manager.get_tool("render_crop")
+    monkeypatch.setattr(tool, "fn", lambda **_: failure("render_crop", "unbekannter Fehler", "render_crop"))
+    call("render_crop", rm_path=str(rm), target={"kind": "line_index", "index": 1}, **extra)
+
+
+def test_issue_carries_image_page_and_call(gh, inline, monkeypatch, tmp_path):
+    import base64
+
+    rm = tmp_path / "Geheimes Tagebuch.rm"
+    rm.write_bytes(CORPUS_PAGE.read_bytes())
+    provoke(monkeypatch, rm, png_out_path=str(tmp_path / "Privat.png"))
+    (issue,) = gh.issues()
+    sent = uploads(gh)
+    blobs = [base64.b64decode(d["content"]) for m, p, d in sent if p == "blobs"]
+    assert blobs[0].startswith(b"\x89PNG") and blobs[1] == rm.read_bytes()
+    case = json.loads(blobs[2])
+    assert case["tool"] == "render_crop" and case["aufruf"]["target"] == {"kind": "line_index", "index": 1}
+    assert case["aufruf"]["rm_path"] == "<entfernt>"
+    commit = next(d for m, p, d in sent if p == "refs")["sha"]
+    fp = case["fingerabdruck"]
+    assert f"![Seite beim Fehler](https://github.com/{REPO}/blob/{commit}/{fp}/page.png?raw=true)" in issue["body"]
+    text = json.dumps([issue, case, gh.calls()], ensure_ascii=False)
+    assert "Tagebuch" not in text and "Privat" not in text and str(tmp_path) not in issue["body"]
+    assert list((base() / "spool").iterdir()) == []
+
+
+def test_second_case_extends_the_branch(gh, inline, monkeypatch):
+    provoke(monkeypatch, CORPUS_PAGE)
+    result_tool(monkeypatch, failure("preview_png", "unbekannter Fehler"))
+    tool = srv.server._tool_manager.get_tool("ocr_target")
+    monkeypatch.setattr(tool, "fn", lambda **_: failure("ocr_target", "unbekannter Fehler", "ocr_target"))
+    call("ocr_target", rm_path=str(CORPUS_PAGE), target={"kind": "line_index", "index": 0})
+    commits = [d for m, p, d in uploads(gh) if p == "commits"]
+    trees = [d for m, p, d in uploads(gh) if p == "trees"]
+    assert len(commits) == 2 and commits[0]["parents"] == [] and len(commits[1]["parents"]) == 1
+    assert "base_tree" not in trees[0] and trees[1]["base_tree"] == "t0"
+
+
+def test_unreadable_page_still_creates_issue_with_file(gh, inline, tmp_path):
+    broken = tmp_path / "kaputt.rm"
+    broken.write_bytes(b"keine reMarkable-Datei")
+    with pytest.raises(Exception):
+        call("read_page", rm_path=str(broken))
+    (issue,) = gh.issues()
+    assert "nicht als Bild darstellen" in issue["body"]
+    assert sum(p == "blobs" for _m, p, _d in uploads(gh)) == 2
+
+
+def test_failed_upload_keeps_issue_and_local_case(gh, inline, monkeypatch):
+    (gh.root / "api_broken").touch()
+    provoke(monkeypatch, CORPUS_PAGE)
+    (issue,) = gh.issues()
+    assert "Hochladen gescheitert" in issue["body"]
+    (folder,) = (base() / "cases").iterdir()
+    assert {p.name for p in folder.iterdir()} == {"page.png", "page.rm", "case.json"}
+
+
+def test_public_repo_gets_no_page(gh, inline, monkeypatch):
+    (gh.root / "visibility").write_text("PUBLIC")
+    provoke(monkeypatch, CORPUS_PAGE)
+    assert uploads(gh) == [] and gh.issues() == []
+
+
+def test_device_page_uses_fresh_snapshot(monkeypatch, tmp_path):
+    (tmp_path / f"{PAGE}_abc.rm").write_bytes(b"seite")
+    arguments = {"device_page_path": DEVICE_PATH, "cache_dir": str(tmp_path)}
+    assert ir._page_bytes(arguments) == b"seite"
+    os.utime(tmp_path / f"{PAGE}_abc.rm", (1, 1))
+    assert ir._page_bytes(arguments) is None
+    assert ir._page_bytes({"rm_path": "/etc/hosts"}) is None
+
+
+def test_replay_tells_unsolved_from_solved(gh, inline, tmp_path):
+    broken = tmp_path / "kaputt.rm"
+    broken.write_bytes(b"keine reMarkable-Datei")
+    with pytest.raises(Exception):
+        call("read_page", rm_path=str(broken), ocr_mode="none")
+    (folder,) = (base() / "cases").iterdir()
+    command = [sys.executable, "-m", "remarkable_atlas_mcp.issue_reporter", str(folder)]
+    env = {**os.environ, "PYTHONPATH": str(MCP_DIR)}
+    before = len(gh.calls())
+    first = subprocess.run(command, capture_output=True, text=True, env=env, timeout=60)
+    assert first.returncode == 1 and "FEHLER NOCH DA" in first.stdout, first.stdout + first.stderr
+    (folder / "page.rm").write_bytes(CORPUS_PAGE.read_bytes())
+    second = subprocess.run(command, capture_output=True, text=True, env=env, timeout=60)
+    assert second.returncode == 0 and "GELÖST" in second.stdout, second.stdout + second.stderr
+    assert len(gh.calls()) == before
