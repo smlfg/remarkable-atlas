@@ -235,6 +235,56 @@ def plan_underline_full_first(
     )
 
 
+def plan_strikethrough(
+    cm: Any,
+    page: Any,
+    request: Any,
+) -> tuple[dict[str, Any], str]:
+    """Durchstreichen: gerade Linie mittig durch das Zielrechteck."""
+    resolved = page.resolve(request.target)
+    if resolved.level in ("page", "point"):
+        return (
+            {
+                "strokes": [],
+                "lines": [],
+                "skipped": [],
+                "reason": "unsupported_target",
+                "metrics": {"level": resolved.level, "reason": "unsupported_target"},
+            },
+            "underline_fix.plan_strikethrough",
+        )
+
+    x0, y0, x1, y1 = (float(v) for v in resolved.bbox.as_list())
+    pad_x = 12.0
+    left = x0 - pad_x
+    right = x1 + pad_x
+    y_mid = (y0 + y1) / 2.0
+    line_index = resolved.line_index if resolved.line_index is not None else -1
+    width = underline_width([x0, y0, x1, y1], request.style.width_px)
+    stroke = {
+        "points": _points(left, y_mid, right),
+        "color": request.style.color,
+        "width": width,
+        "kind": KIND,
+        "line": line_index,
+    }
+    return (
+        {
+            "strokes": [stroke],
+            "lines": [line_index] if line_index >= 0 else [],
+            "skipped": [],
+            "reason": None,
+            "metrics": {
+                "y": round(y_mid, 2),
+                "x0": round(left, 2),
+                "x1": round(right, 2),
+                "pad_x": pad_x,
+            },
+        },
+        "underline_fix.plan_strikethrough",
+    )
+
+
 def render_annotation_preview(
     page: Any,
     strokes: list[dict],

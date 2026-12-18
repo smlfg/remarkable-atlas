@@ -291,7 +291,7 @@ def _build_write_request(
     gap_px: float,
 ) -> Any:
     return cm.WriteRequest(
-        gesture=gesture,
+        gesture="free_strokes" if gesture == "strikethrough" else gesture,
         target=_parse_target(cm, target),
         style=cm.StrokeStyle(**(style or {})),
         delivery=delivery,
@@ -422,7 +422,7 @@ def _plan_circle(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any] | Non
 
 def annotate_page_impl(
     rm_path: str,
-    gesture: Literal["underline", "tick", "circle"],
+    gesture: Literal["underline", "tick", "circle", "strikethrough"],
     target: dict[str, Any],
     style: dict[str, Any] | None = None,
     delivery: Literal["file", "live_inject"] = "file",
@@ -496,6 +496,10 @@ def annotate_page_impl(
             plan_result, methode = _plan_underline(cm, page, request)
         elif gesture == "tick":
             plan_result, methode = _plan_tick(cm, page, request)
+        elif gesture == "strikethrough":
+            from remarkable_atlas_mcp.underline_fix import plan_strikethrough
+
+            plan_result, methode = plan_strikethrough(cm, page, request)
         elif gesture == "circle":
             plan_result, methode, circle_failed = _plan_circle(cm, page, request)
             fehlgeschlagen.extend(circle_failed)
@@ -917,7 +921,7 @@ def push_page_safe(
 @server.tool()
 def annotate_page(
     rm_path: str,
-    gesture: Literal["underline", "tick", "circle"],
+    gesture: Literal["underline", "tick", "circle", "strikethrough"],
     target: dict,
     style: dict | None = None,
     delivery: Literal["file", "live_inject"] = "file",

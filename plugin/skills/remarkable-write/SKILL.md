@@ -1,6 +1,6 @@
 ---
 name: remarkable-write
-description: Sicheres Schreiben auf .rm-Kopien — annotate_page (underline/tick/circle) mit dry_run zuerst, append_text via pur; push_page_safe getrennt und dry_run=True Default.
+description: Sicheres Schreiben auf .rm-Kopien — annotate_page (underline/tick/circle/strikethrough) mit dry_run zuerst, append_text via pur; push_page_safe getrennt und dry_run=True Default.
 ---
 
 # remarkable-write
@@ -13,7 +13,7 @@ description: Sicheres Schreiben auf .rm-Kopien — annotate_page (underline/tick
 
 ## Annotieren (Handschrift-Striche)
 
-MCP **`annotate_page`** mit `gesture`: `underline` | `tick` | `circle`.
+MCP **`annotate_page`** mit `gesture`: `underline` | `tick` | `circle` | `strikethrough`.
 
 1. Ziel aus vorherigem **`read_page`** (`element_id`, Zeile, `query`, `rect`).
 2. **`dry_run=True`** — **`preview_png_path`** öffnen und `metrics` prüfen (Strichlage, BP-03 bei `fraction=0.25`).

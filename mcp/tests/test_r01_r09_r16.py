@@ -166,3 +166,59 @@ def test_r09_render_annotation_preview_writes_png(tmp_path: Path):
     with Image.open(path) as img:
         assert img.format == "PNG"
         assert img.size[0] >= 1 and img.size[1] >= 1
+
+
+def test_circle_clears_wide_box_corners_without_touching_inner_ink():
+    from remarkable_atlas_mcp import circle_adapter as ca
+
+    box = [359.1, 1351.0, 1080.9, 1437.1]
+    left_k = {"points": [[360.0, 1352.0], [360.0, 1436.0]], "width": 3.0}
+    right_n = {"points": [[1080.0, 1352.0], [1080.0, 1436.0]], "width": 3.0}
+    page_dict = {
+        "width": 1620.0,
+        "height": 2160.0,
+        "strokes": [left_k, right_n],
+    }
+    plan = ca.plan_circle(page_dict, box, color="red")
+    assert plan["reason"] is None
+    assert plan["strokes"]
+    assert plan["metrics"]["inner_clearance"] is not None
+    assert plan["metrics"]["inner_clearance"] >= 8.0
+
+
+def test_strikethrough_dry_run_preview_and_file_write(tmp_path: Path):
+    from remarkable_atlas_mcp import server as srv
+
+    corpus_rm = _REPO / "corpus/pages/17_underline_real_x.rm"
+    target = {"kind": "rect", "bbox": {"x0": 330.9, "y0": 1660.6, "x1": 1175.2, "y1": 1737.9}}
+    preview = tmp_path / "strike_preview.png"
+    out_rm = tmp_path / "strike_out.rm"
+
+    dry = srv.annotate_page_impl(
+        str(corpus_rm),
+        "strikethrough",
+        target,
+        style={"color": "red"},
+        dry_run=True,
+        preview_png_path=str(preview),
+    )
+    assert dry["fehlgeschlagen"] == []
+    assert dry["ergebnis"]["preview_png_path"]
+    assert Path(dry["ergebnis"]["preview_png_path"]).is_file()
+    expected_y = (1660.6 + 1737.9) / 2.0
+    assert dry["ergebnis"]["metrics"]["y"] == pytest.approx(expected_y, abs=0.1)
+    assert dry["ergebnis"]["metrics"]["x0"] == pytest.approx(330.9 - 12.0, abs=0.1)
+    assert dry["ergebnis"]["metrics"]["x1"] == pytest.approx(1175.2 + 12.0, abs=0.1)
+
+    wr = srv.annotate_page_impl(
+        str(corpus_rm),
+        "strikethrough",
+        target,
+        style={"color": "red"},
+        dry_run=False,
+        output_rm_path=str(out_rm),
+    )
+    assert wr["fehlgeschlagen"] == []
+    assert wr["ergebnis"]["metrics"]["write"]["prefix_identical"] is True
+    assert wr["ergebnis"]["metrics"]["write"]["layer"] == "Underline Agent"
+    assert out_rm.read_bytes().startswith(corpus_rm.read_bytes())
