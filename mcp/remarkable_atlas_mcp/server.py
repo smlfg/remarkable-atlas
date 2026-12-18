@@ -61,7 +61,9 @@ laufen über den installierten **SamMorrowDrums/remarkable-mcp** (`remarkable-mc
 - `push_page_safe` — Präfix-sicherer Delta-Push (Dateiweg, startet xochitl neu), Standard `dry_run=True`
 - `draw_live_evdev` — optionales nahtloses Live-Zeichnen über `/dev/input/event2` ohne xochitl-Neustart, Standard `dry_run=True`
 - `find_notebook_pages` — Notizbuchnamen per SSH in Seiten-UUIDs und `device_page_path` auflösen
-- `watch_pen_start` / `watch_pen_read` / `watch_pen_stop` — rein lesender Live-Stiftstrom (BP-01/R17)
+- `watch_pen_start` / `watch_pen_read` / `watch_pen_stop` — rein lesender Live-Stiftstrom (BP-01/R17).
+  `watch_pen_read` wartet selbst auf eine Schreibpause (`wait_for_pause_s`) und liefert dann den
+  Abschnitt; den Nutzer nie um ein „fertig“ bitten. Für den nächsten Abschnitt erneut aufrufen.
 
 ## OCR-Iteration über die 10 Engines
 
@@ -1429,8 +1431,15 @@ def watch_pen_read(
     filter_ui: bool = True,
     crop: bool = True,
     pad: int = 40,
+    wait_for_pause_s: float = 3.0,
+    max_wait_s: float = 60.0,
 ) -> types.CallToolResult:
-    """Liest Striche aus dem aktiven Live-Stiftstrom (Bild + Metadaten; keine rohen Bytes im JSON)."""
+    """Wartet auf den nächsten geschriebenen Abschnitt und liefert ihn als Bild.
+
+    Ein Abschnitt endet, wenn der Stift `wait_for_pause_s` Sekunden nicht aufsetzt. Den Nutzer
+    nicht nach „fertig“ fragen. Bei `chunk_complete=false` und `end_reason=max_wait` erneut
+    aufrufen. `wait_for_pause_s=0` liest sofort den Zwischenstand.
+    """
     from remarkable_atlas_mcp.pen_watch_adapter import watch_pen_read_impl
 
     bundle = watch_pen_read_impl(
@@ -1439,6 +1448,8 @@ def watch_pen_read(
         filter_ui=filter_ui,
         crop=crop,
         pad=pad,
+        wait_for_pause_s=wait_for_pause_s,
+        max_wait_s=max_wait_s,
     )
     payload = bundle["result"]
     png_bytes = bundle.get("png_bytes")

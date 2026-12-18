@@ -48,12 +48,9 @@ Gilt für jeden Agenten und jedes Modell in `atlas` und im Produkt-Repo `Remarka
   - **KEIN Tag auf roten Tests.**
   - **KEIN Push mit ungeklärtem `git status`** (keine uncommitteten Reste, keine Cache-/Log-Artefakte).
 
-## 5. Privacy-Sperre
+## 5. Sichtbarkeit
 
-- Corpus-Seite **15** (`corpus/pages/15_bruegge_phase_noten_curve.rm` — Brügge/Kunde) und Corpus-Seite **19** (`corpus/pages/19_vw_logo_konsum_sketch.rm` — VW) sind nicht öffentlich.
-- Beide Seiten bleiben aus jedem öffentlichen Repo und aus jeder öffentlichen Git-Historie heraus.
-- Das Produkt-Repo bleibt **PRIVATE**, bis Seiten 15 und 19 per `git-filter-repo` aus Dateien und Historie entfernt und alle Tags auf der bereinigten Historie neu gesetzt wurden.
-- Bis zur Bereinigung: **nichts davon in ein öffentliches Remote pushen.**
+- Das Produkt-Repo bleibt **PRIVATE**. Umstellen auf öffentlich entscheidet nur Samuel.
 
 ## 6. Verboten & Freigaben
 

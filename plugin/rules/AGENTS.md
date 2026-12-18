@@ -37,7 +37,6 @@ Gilt für jeden Agenten mit diesem Plugin. Ergänzt das Lernfreigabe-Gate im üb
 - **`canonical_model.py` ist eingefroren.** Erlaubter v3-SHA-256:
   `abefd7bb5778aaaf2ee44f877119df758fdba0964912fa853b3cf4d511e91517`
   Abweichung ohne Owner-Okay = harter Abbruch.
-- Privacy: Corpus-Seiten **15** und **19** nicht öffentlich teilen oder in öffentliche Remotes pushen.
 
 ## 5. Lernfreigabe-Gate (unverändert)
 
