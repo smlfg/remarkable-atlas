@@ -1,0 +1,18 @@
+python
+x = 10   # Var bekommt Wert zugewiesen
+(4) Aufgaben nur Papier
+(1) Satz in Worten   User -> Input Zahl
+Code auf Papier
+
+x = input("Gib Zahl ein")
+if (x % 2 == 0):
+    print(f"{x} ist gerade")
+else:
+    print(f"{X:#5} war nicht gerade")   (?)
+
+und vielfaches 3 oder 5
+
+if X % 3 == 0 or X % 5 == 0:
+    return True
+else
+    return False

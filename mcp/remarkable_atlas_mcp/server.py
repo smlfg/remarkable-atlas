@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import dataclasses
 import io
 import sys
 from pathlib import Path
 from typing import Any, Literal
 
+from mcp import types
 from mcp.server import MCPServer
 
 from remarkable_atlas_mcp import transport
@@ -37,9 +40,12 @@ laufen über den installierten **SamMorrowDrums/remarkable-mcp** (`remarkable-mc
 ## Tools hier
 
 - `health` — SSH-Erreichbarkeit (usb → wlan → tailscale), nur Diagnose
-- `read_page` — `.rm` ins kanonische Seitenmodell. Standard `include_strokes=False`
-  (kompakt, `stroke_count` bleibt gesetzt) und `ocr_mode="consensus"` (füllt `line.ocr_attempts`).
-  `ocr_mode="fast"` ist die kurze Failover-Kette, `ocr_mode="none"` nur Struktur.
+- `read_page` — PNG der gesamten Seite und Struktur mit IDs. Lies zuerst das Bild.
+  Standard fast: lokale Apple-Vision-Zeilen als unsichere Zusatzinformation.
+  none deaktiviert OCR, consensus startet ausdrücklich die Engine-Kette.
+  text_confidence=null bedeutet unbekannt. Rechtecke können mehrere Zeilen umfassen.
+  Optional `tutor`: eine übergebene Teilkette (Aufgabe separat, Abschrift je Zeilen-ID)
+  prüfen und den ersten mathematischen Befund per `element_id` nur im Dry-Run unterstreichen.
 - `annotate_page` — Striche in Agentenebene „Underline Agent“ auf Ausgabekopie schreiben
 - `list_ocr_engines` — die 10 OCR/VLM-Engines mit Verfügbarkeit, Quelle, Tempo und Einsatz
 - `render_crop` — PNG-Ausschnitt eines Ziels (Zeile, Region oder Rechteck), bevor eine Engine läuft
@@ -642,6 +648,28 @@ def health(timeout_s: float = 3.0) -> dict:
     return transport.check_health(timeout_s=timeout_s)
 
 
+def _page_summary(page: dict, include_strokes: bool) -> None:
+    """Only modify the detached wire copy. Atlas scores are not calibrated."""
+    for region in page["regions"]:
+        payload = region.get("payload") or {}
+        if not include_strokes:
+            region.pop("stroke_ids", None)
+            payload.pop("plain_text", None)
+        for block in payload.get("blocks", []):
+            if not include_strokes:
+                block.pop("text", None)
+                block.pop("stroke_ids", None)
+            for line in block["lines"]:
+                if not include_strokes:
+                    line.pop("stroke_ids", None)
+                    line.pop("tokens", None)
+                line["text_confidence"] = None
+                line["uncertain"] = True
+                line["provenance"]["text_confidence"] = None
+                for attempt in line["ocr_attempts"]:
+                    attempt["confidence"] = None
+
+
 @server.tool()
 def read_page(
     rm_path: str,
@@ -652,19 +680,45 @@ def read_page(
     strategies: list[str] | None = None,
     timeout_s: float = 30.0,
     include_strokes: bool = False,
-    ocr_mode: Literal["consensus", "fast", "none"] = "consensus",
-) -> dict:
-    """Liest eine `.rm`-Seite. Standard ist kompakt (`include_strokes=False`) und Multi-Engine-Konsens."""
-    return read_page_impl(
-        rm_path,
-        page_uuid=page_uuid,
-        default_content_type=default_content_type,
-        cache_dir=cache_dir,
-        png_out_path=png_out_path,
-        strategies=strategies,
-        timeout_s=timeout_s,
-        include_strokes=include_strokes,
-        ocr_mode=ocr_mode,
+    ocr_mode: Literal["consensus", "fast", "none"] = "fast",
+    tutor: dict | None = None,
+) -> types.CallToolResult:
+    """Return a full PNG and structure. Local Apple Vision adds unverified text by default. Use none to disable OCR. tutor prüft eine übergebene Abschrift und unterstreicht nur im Dry-Run."""
+    from remarkable_atlas_mcp.read_adapter import read_page_from_rm, render_page_image
+
+    result = read_page_from_rm(
+        rm_path, page_uuid=page_uuid, default_content_type=default_content_type,
+        cache_dir=cache_dir, strategies=strategies, timeout_s=timeout_s,
+        include_strokes=include_strokes, ocr_mode=ocr_mode,
+    )
+    scale = 0.5
+    image, origin = render_page_image(result.pop("page"), scale=scale)
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    png = buf.getvalue()
+    data = result["ergebnis"]
+    page = data["page"]
+    if png_out_path is not None:
+        path = Path(png_out_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(png)
+        page["png_path"] = data["png_path"] = str(path)
+    data["image"] = dict(origin=list(origin), scale=scale, width=image.width, height=image.height)
+    data["text_confidence"] = None
+    data["uncertain"] = True
+    _page_summary(page, include_strokes)
+    if tutor is not None:
+        from remarkable_atlas_mcp.tutor_adapter import tutor_dry_run
+
+        result["tutor"] = tutor_dry_run(rm_path, tutor)
+    summary = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    return types.CallToolResult(
+        content=[
+            types.ImageContent(type="image", mime_type="image/png",
+                               data=base64.b64encode(png).decode("ascii")),
+            types.TextContent(type="text", text=summary),
+        ],
+        structured_content=result,
     )
 
 

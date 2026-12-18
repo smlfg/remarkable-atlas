@@ -169,7 +169,7 @@ def test_vision_ocr_smoke_on_corpus_samples(tmp_path: Path):
         p.write_bytes(png)
         text, conf = ra._default_minimal_ocr_vision(p, timeout_s=60.0)
         assert isinstance(text, str)
-        assert 0.0 <= conf <= 1.0
+        assert conf is None
 
 
 def test_formula_python_points_at_structure_venv():
@@ -203,3 +203,9 @@ def test_canonical_model_hash_unchanged():
 
     digest = hashlib.sha256((_REPO / "canonical_model.py").read_bytes()).hexdigest()
     assert digest == "abefd7bb5778aaaf2ee44f877119df758fdba0964912fa853b3cf4d511e91517"
+
+@pytest.mark.parametrize("output, expected", [("guess", None), (("guess", None), None),
+                                              (("guess", 0.87), 0.87)])
+def test_override_confidence(output, expected):
+    backend = ra._resolve_backend("minimal_ocr_vision", {"minimal_ocr_vision": lambda *_: output})
+    assert backend(Path("unused"), 1) == ("guess", expected)

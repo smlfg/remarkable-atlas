@@ -406,3 +406,74 @@ def test_preimported_canonical_model_shares_module_with_server():
     )
     assert completed.returncode == 0, completed.stderr or completed.stdout
     assert completed.stdout.strip() == "ok"
+
+def test_read_page_mcp_image_and_ids(tmp_path, monkeypatch):
+    import base64
+    from remarkable_atlas_mcp import read_adapter as ra
+
+    rm = next((_CORPUS / "pages").glob("04_*.rm"))
+    args = {"rm_path": str(rm), "ocr_mode": "none"}
+    result = asyncio.run(server.call_tool("read_page", args))
+    assert [c.type for c in result.content] == ["image", "text"]
+    image, summary = result.content
+    assert image.mime_type == "image/png"
+    assert len(summary.text.encode()) <= 30000
+    assert json.loads(summary.text) == result.structured_content
+    data = result.structured_content["ergebnis"]
+    assert data["png_path"] is None and data["text_confidence"] is None
+    assert data["image"]["origin"][0] < 0 and data["image"]["height"] > 1080
+    assert "stroke_ids" not in summary.text
+    assert data["page"]["regions"][0]["id"]
+    lines = data["page"]["regions"][0]["payload"]["blocks"][0]["lines"]
+    assert len(lines) == 5 and all(l["id"] and l["bbox"] for l in lines)
+
+    monkeypatch.setattr(ra, "_default_minimal_ocr_vision", lambda *_: ("guess", 0.85))
+    out = tmp_path / "page.png"
+    args.update(ocr_mode="fast", strategies=["minimal_ocr_vision"], png_out_path=str(out))
+    fast = asyncio.run(server.call_tool("read_page", args))
+    assert out.read_bytes() == base64.b64decode(image.data) == base64.b64decode(fast.content[0].data)
+    first = fast.structured_content["ergebnis"]["page"]["regions"][0]["payload"]["blocks"][0]["lines"][0]
+    assert first["text"] == "guess" and first["text_confidence"] is None and first["uncertain"]
+    assert "0.85" not in fast.content[1].text
+
+
+@pytest.mark.parametrize("failure", [None, "timeout", "partial"])
+def test_read_page_default_batch(monkeypatch, failure):
+    from remarkable_atlas_mcp import read_adapter as ra
+
+    calls = []
+
+    def batch(cmd, *, input, timeout, **kwargs):
+        calls.append(cmd)
+        if failure == "timeout":
+            raise TimeoutError()
+        paths = input.splitlines()
+        assert len(paths) == 5 and timeout == 4
+        rows = [json.dumps(dict(path=p, text=str(i), ms=0.93, confidence=0.99))
+                for i, p in enumerate(paths)]
+        if failure == "partial":
+            rows[1] = "invalid JSON"
+        return ra.subprocess.CompletedProcess(cmd, 0, "\n".join(reversed(rows)))
+
+    monkeypatch.setattr(ra.subprocess, "run", batch)
+    monkeypatch.setattr(ra, "_resolve_backend", lambda *_: pytest.fail("fallback"))
+    args = {"rm_path": str(next((_CORPUS / "pages").glob("04_*.rm"))), "timeout_s": 4}
+    off = asyncio.run(server.call_tool("read_page", dict(args, ocr_mode="none")))
+    assert not calls
+    result = asyncio.run(server.call_tool("read_page", args))
+    assert len(calls) == 1 and calls[0][:2] == [str(ra._VISION_BIN), "--batch"]
+    assert result.content[0].data == off.content[0].data
+    assert bool(result.structured_content["fehlgeschlagen"]) == bool(failure)
+
+    def lines(response):
+        return response.structured_content["ergebnis"]["page"]["regions"][0]["payload"]["blocks"][0]["lines"]
+
+    for i, (line, original) in enumerate(zip(lines(result), lines(off), strict=True)):
+        assert line["id"] == original["id"] and line["bbox"] == original["bbox"]
+        missing = failure == "timeout" or (failure == "partial" and i == 1)
+        assert line["text"] == ("" if missing else str(i))
+        assert not line["agreed"] and line["uncertain"]
+        assert line["text_confidence"] is line["provenance"]["text_confidence"] is None
+        attempt, = line["ocr_attempts"]
+        assert attempt["engine"] == "apple_vision" and attempt["confidence"] is None
+        assert bool(attempt["error"]) == missing

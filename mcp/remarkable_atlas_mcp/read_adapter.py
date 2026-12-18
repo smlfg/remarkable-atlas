@@ -45,7 +45,7 @@ _RGB = {
     "pink": (230, 120, 180),
 }
 
-OcrFn = Callable[[Path, float], tuple[str, float]]
+OcrFn = Callable[[Path, float], tuple[str, float | None]]
 BackendOverrides = dict[str, Any]
 
 _canonical: Any | None = None
@@ -254,6 +254,17 @@ def _render_bounds(page: Any) -> tuple[float, float, float, float]:
     return x0, y0, x1, y1
 
 
+def render_page_image(page: Any, *, scale: float = 0.5) -> tuple[Image.Image, tuple[float, float]]:
+    """Page raster and its paper_px origin, shared by file and MCP output."""
+    rx0, ry0, rx1, ry1 = _render_bounds(page)
+    width = max(1, int((rx1 - rx0) * scale))
+    height = max(1, int((ry1 - ry0) * scale))
+    img = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(img)
+    _draw_strokes(draw, page.strokes, dx=rx0, dy=ry0, scale=scale, mono=False)
+    return img, (rx0, ry0)
+
+
 def render_page_png(
     page: Any,
     out_path: str | Path,
@@ -263,12 +274,7 @@ def render_page_png(
     """Rendert die ganze Seite (alle Striche, inkl. Overscan) nach out_path."""
     path = Path(out_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    rx0, ry0, rx1, ry1 = _render_bounds(page)
-    width = max(1, int((rx1 - rx0) * scale))
-    height = max(1, int((ry1 - ry0) * scale))
-    img = Image.new("RGB", (width, height), "white")
-    draw = ImageDraw.Draw(img)
-    _draw_strokes(draw, page.strokes, dx=rx0, dy=ry0, scale=scale, mono=False)
+    img, _ = render_page_image(page, scale=scale)
     img.save(path)
     page.png_path = str(path)
     return str(path)
@@ -298,7 +304,7 @@ def _vision_cmd(target: str, cfg: dict[str, Any]) -> list[str]:
     return cmd
 
 
-def _run_with_timeout(fn: Callable[[], tuple[str, float]], timeout_s: float) -> tuple[str, float]:
+def _run_with_timeout(fn: Callable[[], tuple[str, float | None]], timeout_s: float) -> tuple[str, float | None]:
     if timeout_s <= 0:
         return fn()
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -309,12 +315,12 @@ def _run_with_timeout(fn: Callable[[], tuple[str, float]], timeout_s: float) -> 
             raise TimeoutError(f"Timeout nach {timeout_s}s") from exc
 
 
-def _default_minimal_ocr_vision(png_path: Path, timeout_s: float) -> tuple[str, float]:
+def _default_minimal_ocr_vision(png_path: Path, timeout_s: float) -> tuple[str, float | None]:
     if not _VISION_BIN.is_file():
         raise FileNotFoundError(f"vision_ocr fehlt: {_VISION_BIN}")
     cfg = _vision_cfg()
 
-    def _call() -> tuple[str, float]:
+    def _call() -> tuple[str, float | None]:
         proc = subprocess.run(
             _vision_cmd(str(png_path), cfg),
             capture_output=True,
@@ -325,13 +331,57 @@ def _default_minimal_ocr_vision(png_path: Path, timeout_s: float) -> tuple[str, 
             err = (proc.stderr or proc.stdout or "").strip()
             raise RuntimeError(err or f"vision_ocr exit {proc.returncode}")
         text = (proc.stdout or "").strip()
-        conf = 0.85 if text else 0.0
-        return text, conf
+        return text, None
 
     return _run_with_timeout(_call, timeout_s)
 
 
-def _default_minimal_ocr_formula(png_path: Path, timeout_s: float) -> tuple[str, float]:
+def _vision_batch(page: Any, lines: list[Any], timeout_s: float) -> dict[str, Any]:
+    """Match JSONL by crop path so a missing response cannot shift later lines."""
+    cm = _load_canonical()
+    attempts = {
+        line.id: cm.OcrAttempt(engine="apple_vision", source="ocr", error="missing result")
+        for line in lines
+    }
+    paths = {}
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            for index, line in enumerate(lines):
+                crop = render_line_crop(page, line)
+                if not crop:
+                    attempts[line.id].error = "empty crop"
+                    continue
+                path = Path(directory) / f"{index}.png"
+                path.write_bytes(crop)
+                paths[str(path)] = line.id
+            if not paths:
+                return attempts
+            proc = subprocess.run(
+                _vision_cmd("--batch", _vision_cfg()),
+                input="".join(path + "\n" for path in paths),
+                capture_output=True, text=True, check=True,
+                timeout=timeout_s if timeout_s > 0 else None,
+            )
+            for raw in proc.stdout.splitlines():
+                try:
+                    row = json.loads(raw)
+                    key = paths[row["path"]]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                # The CLI reports elapsed ms, never calibrated confidence.
+                if row.get("error") or not isinstance(row.get("text"), str):
+                    attempts[key].error = "vision_ocr failed"
+                else:
+                    attempts[key] = cm.OcrAttempt(
+                        engine="apple_vision", source="ocr", text=row["text"].strip(),
+                    )
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        for attempt in attempts.values():
+            attempt.error = type(exc).__name__
+    return attempts
+
+
+def _default_minimal_ocr_formula(png_path: Path, timeout_s: float) -> tuple[str, float | None]:
     if not _FORMULA_TT_PY.is_file():
         raise FileNotFoundError(f"TexTeller-Python fehlt: {_FORMULA_TT_PY}")
 
@@ -343,7 +393,7 @@ def _default_minimal_ocr_formula(png_path: Path, timeout_s: float) -> tuple[str,
         "print(json.dumps(r))"
     )
 
-    def _call() -> tuple[str, float]:
+    def _call() -> tuple[str, float | None]:
         proc = subprocess.run(
             [str(_FORMULA_TT_PY), "-c", script, str(png_path)],
             cwd=str(_OCR_ROOT),
@@ -364,8 +414,8 @@ def _default_minimal_ocr_formula(png_path: Path, timeout_s: float) -> tuple[str,
     return text, conf
 
 
-def _ollama_generate(model: str, prompt: str, png_path: Path, timeout_s: float) -> tuple[str, float]:
-    def _call() -> tuple[str, float]:
+def _ollama_generate(model: str, prompt: str, png_path: Path, timeout_s: float) -> tuple[str, float | None]:
+    def _call() -> tuple[str, float | None]:
         raw = png_path.read_bytes()
         body = {
             "model": model,
@@ -392,11 +442,11 @@ def _ollama_generate(model: str, prompt: str, png_path: Path, timeout_s: float) 
     return _run_with_timeout(_call, timeout_s)
 
 
-def _default_glm_ocr(png_path: Path, timeout_s: float) -> tuple[str, float]:
+def _default_glm_ocr(png_path: Path, timeout_s: float) -> tuple[str, float | None]:
     return _ollama_generate(_GLM_MODEL, "OCR:", png_path, timeout_s)
 
 
-def _default_qwen_vlm(png_path: Path, timeout_s: float) -> tuple[str, float]:
+def _default_qwen_vlm(png_path: Path, timeout_s: float) -> tuple[str, float | None]:
     prompt = "Transcribe all handwritten text in this image exactly. Output only the text."
     return _ollama_generate(_QWEN_MODEL, prompt, png_path, timeout_s)
 
@@ -409,13 +459,13 @@ def _resolve_backend(
         hook = overrides[name]
         if callable(hook):
 
-            def _wrapped(p: Path, t: float) -> tuple[str, float]:
+            def _wrapped(p: Path, t: float) -> tuple[str, float | None]:
                 out = hook(p, t)
                 if isinstance(out, tuple):
                     txt = str(out[0] or "").strip()
-                    conf = float(out[1]) if len(out) > 1 else (0.8 if txt else 0.0)
+                    conf = float(out[1]) if len(out) > 1 and out[1] is not None else None
                     return txt, conf
-                return str(out or "").strip(), 0.8 if out else 0.0
+                return str(out or "").strip(), None
 
             return _wrapped
     defaults: dict[str, OcrFn] = {
@@ -457,7 +507,7 @@ def _ocr_line(
     strategies: list[str],
     timeout_s: float,
     overrides: BackendOverrides | None,
-) -> tuple[str, float, str, list[dict[str, str]]]:
+) -> tuple[str, float | None, str, list[dict[str, str]]]:
     failed: list[dict[str, str]] = []
     if not png_bytes:
         return "", 0.0, "", failed
@@ -622,10 +672,10 @@ def _apply_text_provenance(
     *,
     engine: str | None,
     text: str,
-    confidence: float,
+    confidence: float | None,
     text_source: str | None,
 ) -> None:
-    if text:
+    if text and confidence is not None:
         confidence = max(0.0, min(1.0, float(confidence)))
     line.provenance = cm.Provenance(
         source=line.provenance.source,
@@ -657,87 +707,54 @@ def enrich_page_text(
     effective = _effective_ocr_mode(ocr_mode, strategies, backend_overrides)
     all_failed: list[dict[str, str]] = []
 
-    if effective == "none":
-        _sync_region_text_fields(page)
-        page_text = "\n".join(ln.text for ln in page.all_lines() if ln.text).strip()
-        return {
-            "page": page,
-            "text": page_text,
-            "methode": "rmscene",
-            "fehlgeschlagen": all_failed,
-        }
-
-    if effective == "consensus":
-        used_methods: list[str] = []
-        for line in page.all_lines():
-            png_bytes = render_line_crop(page, line)
+    lines = page.all_lines()
+    chain = list(strategies or _DEFAULT_STRATEGIES)
+    batch = effective == "fast" and not strategies and not backend_overrides
+    attempts_by_id = _vision_batch(page, lines, timeout_s) if batch else {}
+    method = {"none": "rmscene", "consensus": "ocr_consensus", "fast": chain[0]}[effective]
+    if batch:
+        method = "apple_vision"
+    used_methods = []
+    for line in lines:
+        if effective == "none":
+            break
+        if batch:
+            attempt = attempts_by_id[line.id]
+            attempts = [attempt]
+            text, conf, engine, source = attempt.text, None, attempt.engine, attempt.source
+            agreed = False
+            if attempt.error:
+                all_failed.append({"methode": engine, "grund": attempt.error, "id": line.id})
+        elif effective == "consensus":
             attempts, text, agreed, conf, engine, source, failed = _ocr_line_consensus(
-                png_bytes,
-                page,
-                line,
-                min_agreement=min_agreement,
-                timeout_s=timeout_s,
+                render_line_crop(page, line), page, line,
+                min_agreement=min_agreement, timeout_s=timeout_s,
             )
             all_failed.extend(failed)
-            if engine:
-                used_methods.append(engine)
-            line.ocr_attempts = attempts
-            line.text = text
-            line.tokens = []
-            line.agreed = agreed
-            _apply_text_provenance(
-                cm,
-                line,
-                engine=engine,
-                text=text,
-                confidence=conf,
-                text_source=source,
+        else:
+            text, conf, engine, failed = _ocr_line(
+                render_line_crop(page, line), page, line,
+                strategies=chain, timeout_s=timeout_s, overrides=backend_overrides,
             )
-        _sync_region_text_fields(page)
-        page_text = "\n".join(ln.text for ln in page.all_lines() if ln.text).strip()
-        methode = used_methods[0] if used_methods else "ocr_consensus"
-        return {
-            "page": page,
-            "text": page_text,
-            "methode": methode,
-            "fehlgeschlagen": all_failed,
-        }
-
-    chain = list(strategies or _DEFAULT_STRATEGIES)
-    used_methods = []
-    for line in page.all_lines():
-        png_bytes = render_line_crop(page, line)
-        text, conf, method, failed = _ocr_line(
-            png_bytes,
-            page,
-            line,
-            strategies=chain,
-            timeout_s=timeout_s,
-            overrides=backend_overrides,
-        )
-        all_failed.extend(failed)
-        if method:
-            used_methods.append(method)
+            all_failed.extend(failed)
+            attempts = []
+            agreed = bool(text)
+            source = _text_source_for(engine) if engine else None
+        if engine:
+            used_methods.append(engine)
+        line.ocr_attempts = attempts
         line.text = text
         line.tokens = []
-        line.agreed = bool(line.text)
-        src = _text_source_for(method) if method else None
+        line.agreed = agreed
         _apply_text_provenance(
-            cm,
-            line,
-            engine=method or None,
-            text=text,
-            confidence=conf,
-            text_source=src,
+            cm, line, engine=engine or None, text=text, confidence=conf, text_source=source,
         )
 
     _sync_region_text_fields(page)
-    page_text = "\n".join(ln.text for ln in page.all_lines() if ln.text).strip()
-    methode = used_methods[0] if used_methods else (chain[0] if chain else "")
     return {
         "page": page,
-        "text": page_text,
-        "methode": methode,
+        "text": "\n".join(ln.text for ln in lines if ln.text).strip(),
+        "methode": used_methods[0] if used_methods else method,
         "fehlgeschlagen": all_failed,
     }
 

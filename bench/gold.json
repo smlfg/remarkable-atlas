@@ -1,0 +1,57 @@
+[
+  {
+    "zeile": 1,
+    "rm_path": "corpus/pages/01_marketing_bullets.rm",
+    "bbox": {
+      "x0": -65,
+      "y0": 115,
+      "x1": 270,
+      "y1": 310
+    },
+    "gold_text": "Marketing"
+  },
+  {
+    "zeile": 2,
+    "rm_path": "corpus/pages/02_architektur_ebenen.rm",
+    "bbox": {
+      "x0": 87,
+      "y0": 135,
+      "x1": 667,
+      "y1": 235
+    },
+    "gold_text": "Rechnerarchitektur"
+  },
+  {
+    "zeile": 3,
+    "rm_path": "corpus/pages/10_arpanet_sender_empfaenger.rm",
+    "bbox": {
+      "x0": 10,
+      "y0": 30,
+      "x1": 875,
+      "y1": 155
+    },
+    "gold_text": "Arpanet + Nachfolger"
+  },
+  {
+    "zeile": 4,
+    "rm_path": "corpus/pages/01_marketing_bullets.rm",
+    "bbox": {
+      "x0": 475,
+      "y0": 525,
+      "x1": 1420,
+      "y1": 775
+    },
+    "gold_text": "ein Nutzen darstellen"
+  },
+  {
+    "zeile": 5,
+    "rm_path": "corpus/pages/14_knn_lazy_learning_axes.rm",
+    "bbox": {
+      "x0": 1040,
+      "y0": -4,
+      "x1": 1565,
+      "y1": 195
+    },
+    "gold_text": "Lazy Learning"
+  }
+]

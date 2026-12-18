@@ -83,6 +83,8 @@ def test_server_registers_exactly_nine_tools():
     tools = asyncio.run(server.list_tools())
     names = {tool.name for tool in tools}
     assert names == _EXPECTED_TOOLS
+    schema = next(tool.input_schema for tool in tools if tool.name == "read_page")
+    assert schema["properties"]["ocr_mode"]["default"] == "fast"
     signature = inspect.signature(read_page_impl)
     assert signature.parameters["include_strokes"].default is False
     assert signature.parameters["ocr_mode"].default == "consensus"
@@ -182,8 +184,9 @@ def _glm_available() -> bool:
     return any(item.get("id") == "glm_ocr" and item.get("available") for item in engines)
 
 
-@pytest.mark.skipif(not _glm_available(), reason="glm_ocr nicht verfügbar")
 def test_real_glm_consensus_on_marketing_line():
+    if not _glm_available():
+        pytest.skip("glm_ocr nicht verfügbar")
     target = _line_target("01_marketing_bullets")
     out = ocr_consensus_impl(
         _rm("01_marketing_bullets"),
