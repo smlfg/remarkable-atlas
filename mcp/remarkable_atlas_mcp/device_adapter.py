@@ -104,14 +104,14 @@ def _page_ids(content: dict) -> list[str]:
     return [p for p in pages if isinstance(p, str) and UUID_RE.fullmatch(p)]
 
 
-def _notebook_pages_payload(page_uuids: list[str]) -> list[dict[str, Any]]:
+def _notebook_pages_payload(doc_id: str, page_uuids: list[str]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for index, page_uuid in enumerate(page_uuids):
         out.append(
             {
                 "page_index": index,
                 "page_uuid": page_uuid,
-                "device_page_path": f"{XOCHITL_DIR}/{page_uuid}.rm",
+                "device_page_path": f"{XOCHITL_DIR}/{doc_id}/{page_uuid}.rm",
             }
         )
     return out
@@ -145,7 +145,7 @@ def _parse_notebook_blob(out: str) -> list[dict[str, Any]]:
                 "id": doc,
                 "name": meta.get("visibleName") or doc,
                 "page_count": len(page_uuids),
-                "pages": _notebook_pages_payload(page_uuids),
+                "pages": _notebook_pages_payload(doc, page_uuids),
             }
         )
     books.sort(key=lambda b: (str(b["name"]).casefold(), b["id"]))

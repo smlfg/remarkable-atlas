@@ -134,7 +134,7 @@ def test_find_exact_branch_and_ambiguity_and_missing():
     assert er["found"] is True
     assert er["ambiguous"] is False
     assert er["notebook"]["name"] == "Branch"
-    assert er["device_page_path"] == f"{XOCHITL_DIR}/{PAGE_A}.rm"
+    assert er["device_page_path"] == f"{XOCHITL_DIR}/{NB_BRANCH}/{PAGE_A}.rm"
 
     amb = da.find_notebook_pages_impl(
         "Bran",
