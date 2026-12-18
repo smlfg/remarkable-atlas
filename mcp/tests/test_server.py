@@ -220,6 +220,74 @@ class TestAnnotatePage:
         assert any(f["methode"] == "tick" for f in result["fehlgeschlagen"])
 
 
+def _write_annotate(
+    rm_in: Path,
+    rm_out: Path,
+    gesture: str,
+    target: dict,
+    page_uuid: str,
+) -> dict:
+    result = annotate_page_impl(
+        str(rm_in),
+        gesture,
+        target,
+        output_rm_path=str(rm_out),
+        dry_run=False,
+        page_uuid=page_uuid,
+    )
+    assert result["ergebnis"]["strokes"], result
+    return result
+
+
+def test_sequential_three_writes_no_crdt_collision(tmp_path: Path):
+    """Regression: zwei+ Writes dürfen keine CrdtId(1,1)-Kollision erzeugen."""
+    from rmscene import read_tree
+
+    page_uuid = "17_underline_real_x"
+    read_out = read_page_impl(str(_CORPUS_RM), page_uuid=page_uuid)
+    step0 = tmp_path / "step0.rm"
+    shutil.copy(_CORPUS_RM, step0)
+    step0_bytes = step0.read_bytes()
+
+    line_u = _pick_line(2, page_uuid=page_uuid)
+    line_t = _pick_line(1, page_uuid=page_uuid)
+    line_r = _pick_line(0, page_uuid=page_uuid)
+
+    step1 = tmp_path / "step1.rm"
+    _write_annotate(
+        step0,
+        step1,
+        "underline",
+        {"kind": "element_id", "element_id": line_u.id},
+        page_uuid,
+    )
+
+    step2 = tmp_path / "step2.rm"
+    _write_annotate(
+        step1,
+        step2,
+        "tick",
+        _rect_for_line(read_out, line_t.index, page_uuid=page_uuid),
+        page_uuid,
+    )
+
+    step3 = tmp_path / "step3.rm"
+    _write_annotate(
+        step2,
+        step3,
+        "underline",
+        _rect_for_line(read_out, line_r.index, page_uuid=page_uuid),
+        page_uuid,
+    )
+
+    read_tree(open(step3, "rb"))
+    parsed = page_mod.read_page(str(step3))
+    agent = [s for s in parsed["strokes"] if s.get("layer") == "Underline Agent"]
+    assert len(agent) >= 3
+    assert all(s.get("layer") == "Underline Agent" for s in agent)
+    assert step3.read_bytes().startswith(step0_bytes)
+
+
 class TestCircleAdapter:
     def test_circle_with_mocked_adapter(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         mock = ModuleType("remarkable_atlas_mcp.circle_adapter")

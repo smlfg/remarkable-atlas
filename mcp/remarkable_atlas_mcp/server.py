@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import io
 import sys
 from pathlib import Path
 from typing import Any, Literal
@@ -65,6 +67,160 @@ def _ensure_underline_agent() -> None:
     root = str(_UNDERLINE_ROOT)
     if root not in sys.path:
         sys.path.append(root)
+
+
+_AUTHOR_PART = 1
+
+
+def _collect_crdt_ids(obj: Any, out: list[Any], seen: set[int] | None = None) -> None:
+    """Alle CrdtId in einem rmscene-Objektbaum (inkl. Dataclass-Felder) sammeln."""
+    from rmscene.tagged_block_common import CrdtId
+
+    if obj is None or isinstance(obj, (str, bytes, int, float, bool)):
+        return
+    seen = seen if seen is not None else set()
+    oid = id(obj)
+    if oid in seen:
+        return
+    seen.add(oid)
+    if isinstance(obj, CrdtId):
+        out.append(obj)
+        return
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            _collect_crdt_ids(key, out, seen)
+            _collect_crdt_ids(value, out, seen)
+        return
+    if isinstance(obj, (list, tuple, set)):
+        for item in obj:
+            _collect_crdt_ids(item, out, seen)
+        return
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        for field in dataclasses.fields(obj):
+            _collect_crdt_ids(getattr(obj, field.name), out, seen)
+        return
+    if hasattr(obj, "sequence_items"):
+        for item in obj.sequence_items():
+            _collect_crdt_ids(item, out, seen)
+    raw_dict = getattr(obj, "__dict__", None)
+    if isinstance(raw_dict, dict):
+        for value in raw_dict.values():
+            _collect_crdt_ids(value, out, seen)
+
+
+def _append_strokes_safe(
+    path_in: str,
+    strokes: list[dict],
+    path_out: str,
+    *,
+    page_width: int,
+) -> dict[str, Any]:
+    """Wie underline_agent.write.append_strokes, mit vollständiger CrdtId-Erkennung."""
+    from rmscene import read_blocks, read_tree, scene_items as si, write_blocks
+    from rmscene.crdt_sequence import CrdtSequenceItem
+    from rmscene.scene_stream import (
+        SceneGroupItemBlock,
+        SceneLineItemBlock,
+        SceneTreeBlock,
+        TreeNodeBlock,
+    )
+    from rmscene.tagged_block_common import HEADER_V6, CrdtId, LwwValue
+    from underline_agent.page import AGENT_LAYER
+    from underline_agent.write import line_item
+
+    with open(path_in, "rb") as handle:
+        original = handle.read()
+    blocks = list(read_blocks(io.BytesIO(original)))
+    tree = read_tree(io.BytesIO(original))
+
+    ids: list[CrdtId] = []
+    _collect_crdt_ids(blocks, ids)
+    _collect_crdt_ids(tree.root, ids)
+    counter = max([i.part2 for i in ids if i.part1 == _AUTHOR_PART] + [0]) + 1
+
+    def new_id() -> CrdtId:
+        nonlocal counter
+        counter += 1
+        return CrdtId(_AUTHOR_PART, counter - 1)
+
+    new_blocks: list[Any] = []
+    item_ids: list[str] = []
+    layer = None
+    for child in tree.root.children.values():
+        if isinstance(child, si.Group) and child.label and child.label.value == AGENT_LAYER:
+            layer = child
+    if layer is None:
+        layer_id = new_id()
+        root_keys = list(tree.root.children.keys())
+        new_blocks.append(
+            SceneTreeBlock(
+                tree_id=layer_id,
+                node_id=CrdtId(0, 0),
+                is_update=True,
+                parent_id=CrdtId(0, 1),
+            ),
+        )
+        new_blocks.append(
+            TreeNodeBlock(
+                si.Group(
+                    node_id=layer_id,
+                    label=LwwValue(timestamp=new_id(), value=AGENT_LAYER),
+                ),
+            ),
+        )
+        new_blocks.append(
+            SceneGroupItemBlock(
+                parent_id=CrdtId(0, 1),
+                item=CrdtSequenceItem(
+                    item_id=new_id(),
+                    left_id=root_keys[-1] if root_keys else CrdtId(0, 0),
+                    right_id=CrdtId(0, 0),
+                    deleted_length=0,
+                    value=layer_id,
+                ),
+            ),
+        )
+        left: CrdtId = CrdtId(0, 0)
+    else:
+        layer_id = layer.node_id
+        keys = list(layer.children.keys())
+        left = keys[-1] if keys else CrdtId(0, 0)
+
+    for stroke in strokes:
+        iid = new_id()
+        new_blocks.append(
+            SceneLineItemBlock(
+                parent_id=layer_id,
+                item=CrdtSequenceItem(
+                    item_id=iid,
+                    left_id=left,
+                    right_id=CrdtId(0, 0),
+                    deleted_length=0,
+                    value=line_item(stroke, page_width),
+                ),
+            ),
+        )
+        left = iid
+        item_ids.append(f"{iid.part1}:{iid.part2}")
+
+    buf = io.BytesIO()
+    write_blocks(buf, new_blocks)
+    tail = buf.getvalue()
+    assert tail.startswith(HEADER_V6)
+    with open(path_out, "wb") as handle:
+        handle.write(original + tail[len(HEADER_V6) :])
+    with open(path_out, "rb") as handle:
+        written = handle.read()
+    return {
+        "original_bytes": len(original),
+        "appended_bytes": len(tail) - len(HEADER_V6),
+        "new_strokes": len(strokes),
+        "item_ids": item_ids,
+        "layer": AGENT_LAYER,
+        "layer_created": layer is None,
+        "prefix_identical": written[: len(original)] == original,
+        "path_out": path_out,
+    }
 
 
 def _reject_live_output_path(path: str) -> str | None:
@@ -423,9 +579,7 @@ def annotate_page_impl(
             + [{"methode": "output_rm_path", "grund": live_err}],
         }
 
-    from underline_agent.write import append_strokes
-
-    write_metrics = append_strokes(
+    write_metrics = _append_strokes_safe(
         rm_path,
         strokes,
         output_rm_path,
