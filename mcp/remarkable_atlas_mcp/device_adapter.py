@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import shlex
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -29,6 +30,56 @@ SleepFn = Callable[[float], None]
 
 def _default_sleep(seconds: float) -> None:
     time.sleep(seconds)
+
+
+def _default_ssh_runner(host: str, command: str, timeout_s: float) -> tuple[int, str, str]:
+    connect_timeout = max(1, int(timeout_s))
+    try:
+        proc = subprocess.run(
+            [
+                "ssh",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                f"ConnectTimeout={connect_timeout}",
+                host,
+                command,
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=timeout_s + 2.0,
+        )
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
+    except subprocess.TimeoutExpired:
+        return 1, "", "ssh timeout"
+    except OSError as exc:
+        return 1, "", str(exc)
+
+
+def _default_scp_runner(host: str, remote_path: str, local_path: str, timeout_s: float) -> tuple[int, str]:
+    connect_timeout = max(1, int(timeout_s))
+    try:
+        proc = subprocess.run(
+            [
+                "scp",
+                "-q",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                f"ConnectTimeout={connect_timeout}",
+                f"{host}:{remote_path}",
+                local_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s + 2.0,
+        )
+        return proc.returncode, proc.stderr or proc.stdout or ""
+    except subprocess.TimeoutExpired:
+        return 1, "scp timeout"
+    except OSError as exc:
+        return 1, str(exc)
 
 
 def _is_notebook(doc: str, meta: dict, content: dict) -> bool:
@@ -163,15 +214,8 @@ def list_notebooks_impl(
             "fehlgeschlagen": fehlgeschlagen,
         }
 
-    if ssh_runner is None:
-        fehlgeschlagen.append({"methode": "ssh_runner", "grund": "ssh_runner fehlt"})
-        return {
-            "ergebnis": {"host": selected_host, "notebooks": []},
-            "methode": "ssh.list_notebooks",
-            "fehlgeschlagen": fehlgeschlagen,
-        }
-
-    code, out, err = ssh_runner(selected_host, _list_remote_command(), timeout_s)
+    run_ssh = ssh_runner or _default_ssh_runner
+    code, out, err = run_ssh(selected_host, _list_remote_command(), timeout_s)
     if code != 0:
         detail = (err or out).strip()[:200]
         fehlgeschlagen.append({"methode": "ssh.list_notebooks", "grund": detail or "ssh fehlgeschlagen"})
@@ -358,33 +402,14 @@ def fetch_device_page_impl(
             "fehlgeschlagen": fehlgeschlagen,
         }
 
-    if ssh_runner is None or scp_runner is None:
-        if ssh_runner is None:
-            fehlgeschlagen.append({"methode": "ssh_runner", "grund": "ssh_runner fehlt"})
-        if scp_runner is None:
-            fehlgeschlagen.append({"methode": "scp_runner", "grund": "scp_runner fehlt"})
-        return {
-            "ergebnis": {
-                "local_rm_path": None,
-                "device_page_path": device_page_path,
-                "host": selected_host,
-                "sha256": None,
-                "remote_mtime": None,
-                "size_bytes": None,
-                "save_status": None,
-                "polls": 0,
-                "waited_s": 0.0,
-                "hinweis": None,
-            },
-            "methode": "ssh.snapshot",
-            "fehlgeschlagen": fehlgeschlagen,
-        }
+    run_ssh = ssh_runner or _default_ssh_runner
+    run_scp = scp_runner or _default_scp_runner
 
     quoted = shlex.quote(device_page_path)
 
     def _remote_meta() -> tuple[str | None, int | None, str]:
         cmd = f"sha256sum {quoted} && stat -c %Y {quoted}"
-        code, out, err = ssh_runner(selected_host, cmd, timeout_s)
+        code, out, err = run_ssh(selected_host, cmd, timeout_s)
         if code != 0:
             detail = (err or out).strip()[:200]
             return None, None, detail or "sha256/stat fehlgeschlagen"
@@ -449,7 +474,7 @@ def fetch_device_page_impl(
     cache_path.mkdir(parents=True, exist_ok=True)
     local_rm_path = str(cache_path / local_name)
 
-    scp_code, scp_err = scp_runner(selected_host, device_page_path, local_rm_path, timeout_s)
+    scp_code, scp_err = run_scp(selected_host, device_page_path, local_rm_path, timeout_s)
     if scp_code != 0:
         fehlgeschlagen.append({"methode": "scp", "grund": (scp_err or "scp fehlgeschlagen")[:200]})
         return {
