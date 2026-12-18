@@ -39,7 +39,7 @@ Kompakte Protokollierung für Außen-Tests und Agenten. Siehe auch `bench/MCP-AN
 
 **Schutz:** Umgebungsvariable **`REMARKABLE_ATLAS_DISABLE_PUSH=1`** — Schreibsperre für echten Push; **Dry-Run** von `push_page_safe` bleibt erlaubt.
 
-**Alternative ohne Neustart (nur Sonderfall):** evdev-Schreiben direkt aufs Display — **nur** farbfrei, kalibriert, experimentell; **nicht** Standard und nicht Default in Agent-Workflows.
+**Lösung ohne Neustart (Owner-Freigabe 18.12.2026):** MCP-Tool **`draw_live_evdev`** (`mcp/remarkable_atlas_mcp/live_inject_adapter.py`, nutzt `SchlangebeißtinSchwanz/evdev_codec.py` + gepaced `/dev/input/event2`-Streaming). Zeichnet direkt auf die offene Paper-Pro-Seite ohne `xochitl`-Neustart (kein Rauswurf). Default `dry_run=True`. Hinweis: `evdev`-Striche nutzen den aktuell gewählten Stift/die aktuelle Farbe am Tablet und landen in der aktiven Ebene.
 
 ---
 

@@ -26,13 +26,14 @@ Gilt für jeden Agenten mit diesem Plugin. Ergänzt das Lernfreigabe-Gate im üb
 - Standard **`delivery="file"`** auf **Kopien** lokaler `.rm`-Dateien; **kein** Default `live_inject`.
 - Vor jedem echten Strich: **`annotate_page`** mit **`dry_run=True`** (Vorschau prüfen), dann `dry_run=False` auf Ausgabekopie.
 - Typisierter Text: MCP **`append_text`** (Adapter `pur`), ebenfalls `delivery="file"`.
-- Geräte-Upload nur getrennt über **`push_page_safe`**; Default **`dry_run=True`**. Original-Hash und Geräte-Tinte schützen; Live-Push nur nach expliziter Freigabe und erfolgreichem Dry-Run.
-- Mit **`REMARKABLE_ATLAS_DISABLE_PUSH=1`** keinen echten Push ausführen (BP-02: xochitl-Neustart wirft aus der offenen Seite); Dry-Run bleibt erlaubt.
+- Geräte-Upload (Datei-Delta) nur getrennt über **`push_page_safe`**; Default **`dry_run=True`**. Original-Hash und Geräte-Tinte schützen; Live-Push nur nach expliziter Freigabe und erfolgreichem Dry-Run.
+- Mit **`REMARKABLE_ATLAS_DISABLE_PUSH=1`** keinen echten `push_page_safe` ausführen (BP-02: xochitl-Neustart wirft aus der offenen Seite); Dry-Run bleibt erlaubt.
+- **Nahtloses Live-Schreiben ohne xochitl-Neustart (Owner-Freigabe 18.12.2026):** **`draw_live_evdev`** (nutzt `SchlangebeißtinSchwanz/evdev_codec.py`), Default **`dry_run=True`**; Live-Injektion (`dry_run=False`) nur nach expliziter Freigabe und `health`.
 
 ## 4. Parallelität & Verbote
 
-- **Keine parallelen Tablet-Schreibzugriffe.** Seriell: eine Session, ein Push, ein Upload-Skript.
-- **Kein** Code, keine Logik aus **`SchlangebeißtinSchwanz`** — „never overwrites ink“ ist rot.
+- **Keine parallelen Tablet-Schreibzugriffe.** Seriell: eine Session, ein Push bzw. eine Live-Injektion, ein Upload-Skript.
+- **`SchlangebeißtinSchwanz`** ist seit 18.12.2026 per Owner-Entscheidung für `draw_live_evdev` (`evdev_codec.py`) freigegeben — niemals als Default-Pfad für `annotate_page`, immer `dry_run=True` zuerst.
 - **`canonical_model.py` ist eingefroren.** Erlaubter v3-SHA-256:
   `abefd7bb5778aaaf2ee44f877119df758fdba0964912fa853b3cf4d511e91517`
   Abweichung ohne Owner-Okay = harter Abbruch.

@@ -26,7 +26,7 @@ description: Router für reMarkable-Arbeit — zuerst health, dann Lesen, Schrei
 Tablet-Erreichbarkeit, **lokale** `.rm`-Bearbeitung und Delta-Push:
 
 - `health`, `read_page`, `list_ocr_engines`, `render_crop`, `ocr_target`, `ocr_consensus`, `find_notebook_pages`
-- `annotate_page`, `append_text`, `push_page_safe`
+- `annotate_page`, `append_text`, `push_page_safe`, `draw_live_evdev`
 - BP-01 (MCP-R17): `watch_pen_start`, `watch_pen_read`, `watch_pen_stop`
 
 Nicht für große Bibliotheks-Syncs oder willkürliche Dokument-Erzeugung ohne Adapter.
@@ -41,7 +41,7 @@ Material, Folien, Übungsblatt-Push/Pull, Lernseiten — siehe `remarkable-files
 
 ## BP-01 — Verzögertes Tablet-Speichern
 
-Protokoll: `/Users/samuelfleig/Projects/01_WORK/Remarkable/.worktrees/atlas-docs-bp-protocol/BEKANNTE-PROBLEME.md`
+Protokoll: `/Users/samuelfleig/Projects/01_WORK/Remarkable/atlas/BEKANNTE-PROBLEME.md`
 
 1. **Vor** dem Beobachten handschriftlicher Änderungen auf dem Gerät: `watch_pen_start`.
 2. Während Samuel schreibt: `watch_pen_read` (Live-Stift aus `/dev/input/event2`, ADR-010).
@@ -52,9 +52,9 @@ Referenz Stiftstrom: `/Users/samuelfleig/Projects/01_WORK/Remarkable/CherryPicki
 
 ## Harte Grenzen
 
-- Kein `live_inject` als Default; kein paralleles Schreiben aufs Tablet.
+- Kein `live_inject` als Default (`draw_live_evdev` immer erst `dry_run=True`, nur mit Freigabe); kein paralleles Schreiben aufs Tablet.
 - Echter `push_page_safe` ohne Owner-Freigabe vermeiden; bei Tests `REMARKABLE_ATLAS_DISABLE_PUSH=1` setzen (BP-02).
-- Kein `SchlangebeißtinSchwanz`, kein `studium_sync/sync.py`, kein `abgleich.py`.
+- Kein `studium_sync/sync.py`, kein `abgleich.py`. (`SchlangebeißtinSchwanz` ist seit 18.12.2026 für `draw_live_evdev` freigegeben.)
 - Lernfreigabe-Gate aus Plugin-`rules/AGENTS.md` vor produktiver Tutor-Mathe-Session.
 
 ## Nächster Skill

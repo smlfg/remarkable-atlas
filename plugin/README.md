@@ -11,11 +11,11 @@ Dieses Verzeichnis ist die **harness-agnostische Hülle** um den bestehenden MCP
 | `scripts/run_mcp.sh` | Symlink-sicherer Launcher (`PYTHONPATH` nur `mcp/`, CWD nie Atlas-Root) |
 | `configs/` | Drop-in-Snippets für Claude Code, Cursor und Codex |
 
-## MCP-Tools (13) — Kategorien
+## MCP-Tools (14) — Kategorien
 
 1. **health** — Transport und Erreichbarkeit des Tablets  
 2. **lesen** — `read_page` (optional `device_page_path`, `wait_for_save_s` für BP-01), `list_ocr_engines`, `ocr_target`, `ocr_consensus`, `render_crop`, `find_notebook_pages`  
-3. **schreiben** — `annotate_page` (`preview_png_path` bei Dry-Run), `append_text` (Standard: `delivery=file`); Stiftstrom: `watch_pen_start`, `watch_pen_read`, `watch_pen_stop` (BP-01 / MCP-R17)  
+3. **schreiben** — `annotate_page` (`underline`/`tick`/`checkbox_tick`/`circle`/`strikethrough`, `preview_png_path` bei Dry-Run), `append_text` (Standard: `delivery=file`), `draw_live_evdev` (nahtloses Live-Schreiben ohne `xochitl`-Neustart, `dry_run=true` default); Stiftstrom: `watch_pen_start`, `watch_pen_read`, `watch_pen_stop` (BP-01 / MCP-R17)  
 4. **dateien** — `push_page_safe` (Delta, SHA-256-Gates, Backup; `dry_run=true` default). Echter Push blockierbar mit **`REMARKABLE_ATLAS_DISABLE_PUSH=1`** (BP-02, xochitl-Neustart)  
 5. **erstellen** — Workflow-Skills im Plugin (siehe `skills/`; nicht Teil dieser Manifest-Dateien)
 

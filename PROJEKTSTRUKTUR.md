@@ -23,7 +23,7 @@
 | 5 | `CherryPicking` | 201 grün, 12 Geräteläufe, `ink.py` | **Referenz/eingefroren:** nicht anfassen; `paper_px`-Erkenntnisse stecken bereits in `canonical_model.py` |
 | 6 | `algebra-agent` | 754 Tests, 17 rot im Live-Pfad (`inject.py`) | **Nie als Default:** `evdev`-Injektion nur explizit (`live_inject`), Dateiweg hat Vorrang; Repo nicht mehr anfassen |
 | 7 | `keepitsimple` | `live_mirror`, `test_layout.py` rot | **Nie als Strategie einbinden:** unberührt lassen |
-| 8 | `SchlangebeißtinSchwanz` | H2A `evdev`, Test „never overwrites ink“ rot | **STRIKT VERBOTEN:** nichts übernehmen, nicht importieren, nicht anfassen |
+| 8 | `SchlangebeißtinSchwanz` | H2A `evdev` (`evdev_codec.py`, gepaced Streaming), historischer Test „never overwrites ink“ rot | **Freigegeben (Owner-Entscheidung 18.12.2026):** `evdev_codec.py` / gepaced Streaming für optionales nahtloses Live-Schreiben (`live_inject_adapter.py` / `draw_live_evdev`, Default `dry_run=True`) ohne `xochitl`-Neustart; eigene MCP-Tests Pflicht |
 | 9 | `Flywheelliveinput` | 40 grün, Trace-Erfassung | **Nur Messreferenz:** im MCP nicht aktiv einbauen, unangetastet lassen |
 | 10 | `urgent-Math-help` | 49 grün, LGS-Checker logisch defekt | **Unberührt / Archiv:** nicht in MCP übernehmen |
 | 11 | `InkpartnerPairProgramming` | 97 Tests: 70 grün, 1 rot (`guards.py` deaktiviert), 26 Fehler | **Unberührt / Archiv:** Guard-Warnung als Negativbeispiel, kein Code-Reuse |

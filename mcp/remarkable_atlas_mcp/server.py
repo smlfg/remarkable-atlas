@@ -48,14 +48,17 @@ laufen über den installierten **SamMorrowDrums/remarkable-mcp** (`remarkable-mc
   text_confidence=null bedeutet unbekannt. Rechtecke können mehrere Zeilen umfassen.
   Optional `tutor`: eine übergebene Teilkette (Aufgabe separat, Abschrift je Zeilen-ID)
   prüfen und den ersten mathematischen Befund per `element_id` nur im Dry-Run unterstreichen.
-- `annotate_page` — Striche in Agentenebene „Underline Agent“ auf Ausgabekopie schreiben
+- `annotate_page` — Striche (`underline`, `tick`, `checkbox_tick`, `circle`, `strikethrough`) in Agentenebene „Underline Agent“ auf Ausgabekopie schreiben
 - `list_ocr_engines` — die 10 OCR/VLM-Engines mit Verfügbarkeit, Quelle, Tempo und Einsatz
 - `render_crop` — PNG-Ausschnitt eines Ziels (Zeile, Region oder Rechteck), bevor eine Engine läuft
 - `ocr_target` — genau eine Engine auf ein Ziel (`mode="auto"` wählt text oder math)
 - `ocr_consensus` — mehrere Engines bis zur Textähnlichkeit. Nicht nach dem ersten
   `apple_vision`-Treffer aufhören.
 - `append_text` — typisierten Text an eine Dateikopie anhängen
-- `push_page_safe` — Präfix-sicherer Delta-Push, Standard `dry_run=True`
+- `push_page_safe` — Präfix-sicherer Delta-Push (Dateiweg, startet xochitl neu), Standard `dry_run=True`
+- `draw_live_evdev` — optionales nahtloses Live-Zeichnen über `/dev/input/event2` ohne xochitl-Neustart, Standard `dry_run=True`
+- `find_notebook_pages` — Notizbuchnamen per SSH in Seiten-UUIDs und `device_page_path` auflösen
+- `watch_pen_start` / `watch_pen_read` / `watch_pen_stop` — rein lesender Live-Stiftstrom (BP-01/R17)
 
 ## OCR-Iteration über die 10 Engines
 
@@ -291,7 +294,7 @@ def _build_write_request(
     gap_px: float,
 ) -> Any:
     return cm.WriteRequest(
-        gesture="free_strokes" if gesture == "strikethrough" else gesture,
+        gesture="free_strokes" if gesture in ("strikethrough", "checkbox_tick") else gesture,
         target=_parse_target(cm, target),
         style=cm.StrokeStyle(**(style or {})),
         delivery=delivery,
@@ -366,44 +369,28 @@ def _plan_underline(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any], s
     return plan_underline_full_first(cm, page, request)
 
 
-def _plan_tick(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any], str]:
-    from underline_agent import tick as tick_mod
+def _plan_tick(
+    cm: Any,
+    page: Any,
+    request: Any,
+    *,
+    color_override: str | None = None,
+) -> tuple[dict[str, Any], str]:
+    from remarkable_atlas_mcp.underline_fix import plan_tick_smart
 
-    params = cm.map_to_tick_params(page, request)
-    page_dict = params["page"]
-    lines = params["lines"]
-    selection = params.get("selection") or []
+    return plan_tick_smart(cm, page, request, color_override=color_override)
 
-    agreed_plan = False
-    if selection:
-        by_index = {int(ln["index"]): ln for ln in lines}
-        agreed_plan = all(
-            by_index.get(int(i), {}).get("agreed")
-            and not by_index.get(int(i), {}).get("unreadable")
-            for i in selection
-            if int(i) in by_index
-        )
 
-    if agreed_plan and selection:
-        out = tick_mod.plan_ticks(page_dict, lines, selection)
-        return out, "underline_agent.tick.plan_ticks"
+def _plan_checkbox_tick(
+    cm: Any,
+    page: Any,
+    request: Any,
+    *,
+    color_override: str | None = None,
+) -> tuple[dict[str, Any], str]:
+    from remarkable_atlas_mcp.underline_fix import plan_checkbox_tick
 
-    box = params["box"]
-    line_index = int(selection[0]) if selection else -1
-    stroke = tick_mod.tick_stroke(page_dict, box, line_index)
-    if stroke is None:
-        return {
-            "strokes": [],
-            "lines": [],
-            "skipped": [{"index": line_index, "reason": "no_free_space"}],
-            "reason": "no_free_space",
-        }, "underline_agent.tick.tick_stroke"
-    return {
-        "strokes": [stroke],
-        "lines": [line_index] if line_index >= 0 else [],
-        "skipped": [],
-        "reason": None,
-    }, "underline_agent.tick.tick_stroke"
+    return plan_checkbox_tick(cm, page, request, color_override=color_override)
 
 
 def _plan_circle(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any] | None, str, list[dict[str, str]]]:
@@ -422,7 +409,7 @@ def _plan_circle(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any] | Non
 
 def annotate_page_impl(
     rm_path: str,
-    gesture: Literal["underline", "tick", "circle", "strikethrough"],
+    gesture: Literal["underline", "tick", "checkbox_tick", "circle", "strikethrough"],
     target: dict[str, Any],
     style: dict[str, Any] | None = None,
     delivery: Literal["file", "live_inject"] = "file",
@@ -490,12 +477,17 @@ def annotate_page_impl(
     plan_result: dict[str, Any] | None = None
     methode = "unknown"
 
+    explicit_color = (style or {}).get("color")
     try:
         _ensure_underline_agent()
         if gesture == "underline":
             plan_result, methode = _plan_underline(cm, page, request)
         elif gesture == "tick":
-            plan_result, methode = _plan_tick(cm, page, request)
+            plan_result, methode = _plan_tick(cm, page, request, color_override=explicit_color)
+        elif gesture == "checkbox_tick":
+            plan_result, methode = _plan_checkbox_tick(
+                cm, page, request, color_override=explicit_color
+            )
         elif gesture == "strikethrough":
             from remarkable_atlas_mcp.underline_fix import plan_strikethrough
 
@@ -921,7 +913,7 @@ def push_page_safe(
 @server.tool()
 def annotate_page(
     rm_path: str,
-    gesture: Literal["underline", "tick", "circle", "strikethrough"],
+    gesture: Literal["underline", "tick", "checkbox_tick", "circle", "strikethrough"],
     target: dict,
     style: dict | None = None,
     delivery: Literal["file", "live_inject"] = "file",
@@ -932,7 +924,7 @@ def annotate_page(
     gap_px: float = 12.0,
     preview_png_path: str | None = None,
 ) -> dict:
-    """Plant Annotierungsstriche (volle Breite zuerst bei underline) und liefert im Dry-Run ein Vorschau-PNG."""
+    """Plant Annotierungsstriche (underline, tick, checkbox_tick, circle, strikethrough) und liefert im Dry-Run ein Vorschau-PNG."""
     return annotate_page_impl(
         rm_path,
         gesture,
@@ -941,6 +933,111 @@ def annotate_page(
         delivery=delivery,
         output_rm_path=output_rm_path,
         dry_run=dry_run,
+        page_uuid=page_uuid,
+        cache_dir=cache_dir,
+        gap_px=gap_px,
+        preview_png_path=preview_png_path,
+    )
+
+
+def draw_live_evdev_impl(
+    rm_path: str,
+    gesture: Literal["underline", "tick", "checkbox_tick", "circle", "strikethrough"],
+    target: dict[str, Any],
+    *,
+    style: dict[str, Any] | None = None,
+    host: str | None = None,
+    device: str = "/dev/input/event2",
+    dry_run: bool = True,
+    pace_s: float = 0.0018,
+    timeout_s: float = 20.0,
+    page_uuid: str | None = None,
+    cache_dir: str | None = None,
+    gap_px: float = 12.0,
+    preview_png_path: str | None = None,
+    health_runner: Any | None = None,
+    stream_runner: Any | None = None,
+) -> dict[str, Any]:
+    """Plant Striche lokal wie `annotate_page(dry_run=True)` und streamt sie optional ohne xochitl-Neustart."""
+    from remarkable_atlas_mcp.live_inject_adapter import inject_strokes_live_impl
+
+    planned = annotate_page_impl(
+        rm_path,
+        gesture,
+        target,
+        style=style,
+        delivery="file",
+        dry_run=True,
+        page_uuid=page_uuid,
+        cache_dir=cache_dir,
+        gap_px=gap_px,
+        preview_png_path=preview_png_path,
+    )
+    plan_data = planned.get("ergebnis") or {}
+    strokes = list(plan_data.get("strokes") or [])
+    if not strokes:
+        return {
+            "ergebnis": {
+                "dry_run": bool(dry_run),
+                "injected": False,
+                "xochitl_restarted": False,
+                "stroke_count": 0,
+                "preview_png_path": plan_data.get("preview_png_path"),
+                "plan_metrics": plan_data.get("metrics") or {},
+            },
+            "methode": planned.get("methode", "plan_failed"),
+            "fehlgeschlagen": list(planned.get("fehlgeschlagen") or []),
+        }
+
+    evdev_res = inject_strokes_live_impl(
+        strokes,
+        host=host,
+        device=device,
+        pace_s=pace_s,
+        timeout_s=timeout_s,
+        dry_run=dry_run,
+        health_runner=health_runner,
+        stream_runner=stream_runner,
+    )
+    merged_erg = dict(evdev_res.get("ergebnis") or {})
+    merged_erg["preview_png_path"] = plan_data.get("preview_png_path")
+    merged_erg["plan_metrics"] = plan_data.get("metrics") or {}
+    merged_erg["strokes"] = strokes
+    return {
+        "ergebnis": merged_erg,
+        "methode": evdev_res.get("methode", "evdev"),
+        "fehlgeschlagen": list(planned.get("fehlgeschlagen") or [])
+        + list(evdev_res.get("fehlgeschlagen") or []),
+    }
+
+
+@server.tool()
+def draw_live_evdev(
+    rm_path: str,
+    gesture: Literal["underline", "tick", "checkbox_tick", "circle", "strikethrough"],
+    target: dict,
+    style: dict | None = None,
+    host: str | None = None,
+    device: str = "/dev/input/event2",
+    dry_run: bool = True,
+    pace_s: float = 0.0018,
+    timeout_s: float = 20.0,
+    page_uuid: str | None = None,
+    cache_dir: str | None = None,
+    gap_px: float = 12.0,
+    preview_png_path: str | None = None,
+) -> dict:
+    """Nahtloses Live-Zeichnen über `/dev/input/event2` ohne xochitl-Neustart (Standard `dry_run=True`)."""
+    return draw_live_evdev_impl(
+        rm_path,
+        gesture,
+        target,
+        style=style,
+        host=host,
+        device=device,
+        dry_run=dry_run,
+        pace_s=pace_s,
+        timeout_s=timeout_s,
         page_uuid=page_uuid,
         cache_dir=cache_dir,
         gap_px=gap_px,

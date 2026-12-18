@@ -222,3 +222,142 @@ def test_strikethrough_dry_run_preview_and_file_write(tmp_path: Path):
     assert wr["ergebnis"]["metrics"]["write"]["prefix_identical"] is True
     assert wr["ergebnis"]["metrics"]["write"]["layer"] == "Underline Agent"
     assert out_rm.read_bytes().startswith(corpus_rm.read_bytes())
+
+
+def test_underline_relaxes_clearance_instead_of_blocking():
+    # Dicht gepackte Hindernisse direkt unter der Zeile — früher no_free_space, jetzt weiche Präferenz.
+    obstacles = [
+        {"points": [[200.0, y], [1000.0, y]], "width": 8.0, "color": "black"}
+        for y in range(485, 560, 6)
+    ]
+    page = {"width": 1620.0, "height": 2160.0, "strokes": obstacles}
+    box = [200.0, 440.0, 1000.0, 480.0]
+    stroke, metrics = uf.place_underline_full_first(
+        page,
+        box,
+        index=0,
+        width=underline_width(box),
+        gap=12.0,
+        limit_y=495.0,
+    )
+    assert stroke is not None
+    assert metrics["clearance_relaxed"] is True
+    assert metrics["fraction"] == 1.0
+    assert len(stroke["points"]) >= 2
+
+
+def test_circle_relaxes_clearance_instead_of_blocking():
+    from remarkable_atlas_mcp import circle_adapter as ca
+
+    box = [400.0, 500.0, 700.0, 560.0]
+    # Hindernis-Ring direkt rund um das Ziel — früher 0 Striche / no_free_space.
+    obstacles = [
+        {"points": [[250.0, y], [850.0, y]], "width": 6.0}
+        for y in (450.0, 470.0, 485.0, 575.0, 595.0, 620.0)
+    ]
+    page_dict = {"width": 1620.0, "height": 2160.0, "strokes": obstacles}
+    plan = ca.plan_circle(page_dict, box, color="red", gap=20.0)
+    assert plan["strokes"], plan
+    assert plan["reason"] is None
+    assert plan["metrics"]["clearance_relaxed"] is True
+
+
+def test_checkbox_tick_detects_box_inside_line_and_draws_inside(tmp_path: Path):
+    from remarkable_atlas_mcp import server as srv
+
+    # Synthetische Zeile: Text links, handgezeichnetes Quadrat [ ] bei x=1150..1240, y=1110..1200, Wort rechts.
+    square_stroke = {
+        "points": [
+            [1150.0, 1110.0],
+            [1240.0, 1110.0],
+            [1240.0, 1200.0],
+            [1150.0, 1200.0],
+            [1150.0, 1110.0],
+        ],
+        "author": "user",
+        "width": 3.0,
+    }
+    text_left = {"points": [[280.0, 1120.0], [980.0, 1190.0]], "author": "user", "width": 3.0}
+    text_right = {"points": [[1280.0, 1130.0], [1500.0, 1190.0]], "author": "user", "width": 3.0}
+    page_dict = {
+        "width": 1620.0,
+        "height": 2160.0,
+        "strokes": [text_left, square_stroke, text_right],
+    }
+
+    found = uf.find_checkbox_bbox(page_dict, [260.0, 1100.0, 1510.0, 1210.0])
+    assert found is not None
+    assert found == pytest.approx([1150.0, 1110.0, 1240.0, 1200.0], abs=1.0)
+
+    # Auch direktes quadratisches Rechteck über annotate_page_impl(gesture="checkbox_tick") prüfen.
+    corpus_rm = _REPO / "corpus/pages/17_underline_real_x.rm"
+    box_target = {"kind": "rect", "bbox": {"x0": 1150.0, "y0": 1110.0, "x1": 1240.0, "y1": 1200.0}}
+    dry = srv.annotate_page_impl(
+        str(corpus_rm),
+        "checkbox_tick",
+        box_target,
+        dry_run=True,
+        preview_png_path=str(tmp_path / "cb_preview.png"),
+    )
+    assert dry["fehlgeschlagen"] == []
+    assert dry["ergebnis"]["metrics"]["detection"] == "direct_box"
+    st = dry["ergebnis"]["strokes"][0]
+    assert st["color"] == "green"
+    xs = [p[0] for p in st["points"]]
+    ys = [p[1] for p in st["points"]]
+    assert min(xs) >= 1150.0 and max(xs) <= 1240.0
+    assert min(ys) >= 1110.0 and max(ys) <= 1200.0
+
+
+def test_draw_live_evdev_dry_run_and_mocked_live_stream(tmp_path: Path):
+    from remarkable_atlas_mcp import server as srv
+
+    corpus_rm = _REPO / "corpus/pages/17_underline_real_x.rm"
+    target = {"kind": "rect", "bbox": {"x0": 1150.0, "y0": 1110.0, "x1": 1240.0, "y1": 1200.0}}
+
+    dry = srv.draw_live_evdev_impl(
+        str(corpus_rm),
+        "checkbox_tick",
+        target,
+        dry_run=True,
+        preview_png_path=str(tmp_path / "evdev_preview.png"),
+    )
+    json.dumps(dry)
+    assert dry["methode"] == "evdev.dry_run"
+    assert dry["fehlgeschlagen"] == []
+    erg = dry["ergebnis"]
+    assert erg["dry_run"] is True
+    assert erg["injected"] is False
+    assert erg["xochitl_restarted"] is False
+    assert isinstance(erg["payload_bytes"], int) and erg["payload_bytes"] > 0
+    assert erg["syn_frames"] > 0
+    assert Path(erg["preview_png_path"]).is_file()
+
+    captured: dict[str, object] = {}
+
+    def fake_health(_timeout: float) -> dict:
+        return {"ergebnis": {"reachable": True, "host": "remarkable-usb"}, "fehlgeschlagen": []}
+
+    def fake_stream(host, reports, device, pace_s, timeout_s, connect_timeout_s):
+        captured["host"] = host
+        captured["report_count"] = len(reports)
+        captured["device"] = device
+        return True, 12.3, ""
+
+    live = srv.draw_live_evdev_impl(
+        str(corpus_rm),
+        "checkbox_tick",
+        target,
+        dry_run=False,
+        health_runner=fake_health,
+        stream_runner=fake_stream,
+    )
+    json.dumps(live)
+    assert live["methode"] == "evdev.live_inject"
+    assert live["fehlgeschlagen"] == []
+    assert live["ergebnis"]["injected"] is True
+    assert live["ergebnis"]["xochitl_restarted"] is False
+    assert live["ergebnis"]["host"] == "remarkable-usb"
+    assert captured["host"] == "remarkable-usb"
+    assert captured["device"] == "/dev/input/event2"
+    assert int(captured["report_count"]) > 0

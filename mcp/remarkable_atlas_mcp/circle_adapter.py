@@ -158,6 +158,8 @@ def plan_circle(
         "pad_y": pad_y,
     }
     fallback: dict[str, Any] | None = None
+    best_relaxed: tuple[float, float, dict[str, Any]] | None = None
+    stage0_candidate: dict[str, Any] | None = None
     cell = max(clearance_need, 32.0)
 
     clip_w, clip_h = _canvas_clip_limits(box, page_w, page_h)
@@ -180,8 +182,6 @@ def plan_circle(
             "kind": KIND,
             "line": line_index,
         }
-        if not _fits_page_margins(stroke, page_w, page_h, width_px, box):
-            continue
         dist_out = min_clearance([stroke], outside, cell=cell)
         dist_in = min_clearance([stroke], inside, cell=cell) if inside else math.inf
         metrics = {
@@ -189,8 +189,35 @@ def plan_circle(
             "inner_clearance": None if math.isinf(dist_in) else round(dist_in, 2),
             "pad_x": px,
             "pad_y": py,
+            "clearance_relaxed": False,
         }
+        if stage0_candidate is None:
+            stage0_candidate = {
+                "strokes": [stroke],
+                "box": list(box),
+                "metrics": {
+                    **metrics,
+                    "clearance_relaxed": True,
+                    "reason": "clearance_relaxed: bestmöglicher Kreis ohne Blockade gewählt",
+                },
+                "reason": None,
+            }
+        if not _fits_page_margins(stroke, page_w, page_h, width_px, box):
+            continue
         best_metrics = metrics
+        relaxed_candidate = {
+            "strokes": [stroke],
+            "box": list(box),
+            "metrics": {
+                **metrics,
+                "clearance_relaxed": True,
+                "reason": "clearance_relaxed: bestmöglicher Kreis ohne Blockade gewählt",
+            },
+            "reason": None,
+        }
+        score_in = dist_in if not math.isinf(dist_in) else 1e9
+        if best_relaxed is None or (dist_out, score_in) > (best_relaxed[0], best_relaxed[1]):
+            best_relaxed = (dist_out, score_in, relaxed_candidate)
         if dist_out >= clearance_need:
             if dist_in >= inner_need:
                 return {
@@ -212,6 +239,10 @@ def plan_circle(
 
     if fallback is not None:
         return fallback
+    if best_relaxed is not None:
+        return best_relaxed[2]
+    if stage0_candidate is not None:
+        return stage0_candidate
 
     return {
         "strokes": [],

@@ -41,8 +41,7 @@ Gezielter Delta-Push nach lokaler Bearbeitung: **`push_page_safe`** (`dry_run=Tr
 ## Explizit gesperrt
 
 - **`studium_sync/sync.py`** und **`abgleich.py`** — nicht aufrufen, nicht reparieren im Agentenlauf.
-- **`SchlangebeißtinSchwanz`** — verboten.
-- Parallele Tablet-Schreibzugriffe.
+- Parallele Tablet-Schreibzugriffe. (`SchlangebeißtinSchwanz` ist seit 18.12.2026 für `draw_live_evdev` in `remarkable-write` freigegeben.)
 
 ## Pull (optional)
 

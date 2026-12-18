@@ -29,6 +29,7 @@ from underline_agent.plan import (  # noqa: E402
     _points,
     underline_width,
 )
+from underline_agent import tick as tick_mod  # noqa: E402
 
 from remarkable_atlas_mcp import read_adapter as read_adapter_mod  # noqa: E402
 
@@ -59,64 +60,97 @@ def place_underline_full_first(
     ceiling = height_px - MARGIN - half
     if limit_y is not None:
         ceiling = min(ceiling, limit_y - gap - half)
-    if start_y > ceiling:
-        return None, {
-            "reason": "no_free_space",
-            "x0": left,
-            "x1": right,
-            "limit_y": limit_y,
-            "start_y": start_y,
-            "ceiling": ceiling,
-        }
 
     cell = max(float(gap), 32.0)
     existing = list(page_dict.get("strokes") or []) + list(obstacles or [])
 
-    for fraction in FRACTIONS:
+    if start_y <= ceiling:
+        for fraction in FRACTIONS:
+            for step in range(MAX_DOWN + 1):
+                y = start_y + step * STEP_DOWN
+                if y > ceiling:
+                    break
+                end = left + (right - left) * fraction
+                if end - left < MIN_LENGTH:
+                    continue
+                stroke = {
+                    "points": _points(left, y, end),
+                    "color": COLOR,
+                    "width": width,
+                    "kind": KIND,
+                    "line": index,
+                }
+                distance = min_clearance([stroke], existing, cell=cell)
+                if distance >= gap:
+                    reason = (
+                        None
+                        if fraction == 1.0
+                        else (
+                            f"verkürzt auf {int(fraction * 100)}%: "
+                            "volle Breite durch Tinte oder limit_y blockiert"
+                        )
+                    )
+                    metrics = {
+                        "fraction": fraction,
+                        "step": step,
+                        "y": y,
+                        "x0": left,
+                        "x1": round(end, 2),
+                        "coverage_pct": round(fraction * 100, 1),
+                        "min_clearance": round(distance, 2),
+                        "clearance_relaxed": False,
+                        "limit_y": limit_y,
+                        "reason": reason,
+                    }
+                    return stroke, metrics
+
+    # Priorität 2 (weiche Präferenz): niemals an engem Abstand blockieren —
+    # volle Breite beibehalten und die Position mit größtem Abstand wählen.
+    candidate_ys: list[tuple[int, float]] = []
+    if start_y <= ceiling:
         for step in range(MAX_DOWN + 1):
             y = start_y + step * STEP_DOWN
             if y > ceiling:
                 break
-            end = left + (right - left) * fraction
-            if end - left < MIN_LENGTH:
-                continue
-            stroke = {
-                "points": _points(left, y, end),
-                "color": COLOR,
-                "width": width,
-                "kind": KIND,
-                "line": index,
-            }
-            distance = min_clearance([stroke], existing, cell=cell)
-            if distance >= gap:
-                reason = (
-                    None
-                    if fraction == 1.0
-                    else (
-                        f"verkürzt auf {int(fraction * 100)}%: "
-                        "volle Breite durch Tinte oder limit_y blockiert"
-                    )
-                )
-                metrics = {
-                    "fraction": fraction,
-                    "step": step,
-                    "y": y,
-                    "x0": left,
-                    "x1": round(end, 2),
-                    "coverage_pct": round(fraction * 100, 1),
-                    "min_clearance": round(distance, 2),
-                    "limit_y": limit_y,
-                    "reason": reason,
-                }
-                return stroke, metrics
+            candidate_ys.append((step, y))
+    else:
+        page_bottom = max(y1 + half, height_px - MARGIN - half)
+        if limit_y is not None and limit_y > y1:
+            mid_y = (y1 + limit_y) / 2.0
+            candidate_ys.append((0, min(mid_y, page_bottom)))
+        candidate_ys.append((0, min(start_y, page_bottom)))
 
-    return None, {
-        "reason": "no_free_space",
+    best_stroke: dict | None = None
+    best_dist = float("-inf")
+    best_step = 0
+    best_y = candidate_ys[0][1]
+    for step, y in candidate_ys:
+        stroke = {
+            "points": _points(left, y, right),
+            "color": COLOR,
+            "width": width,
+            "kind": KIND,
+            "line": index,
+        }
+        distance = min_clearance([stroke], existing, cell=cell)
+        if distance > best_dist:
+            best_dist = distance
+            best_stroke = stroke
+            best_step = step
+            best_y = y
+
+    assert best_stroke is not None
+    return best_stroke, {
+        "fraction": 1.0,
+        "step": best_step,
+        "y": round(best_y, 2),
         "x0": left,
-        "x1": right,
+        "x1": round(right, 2),
+        "coverage_pct": 100.0,
+        "min_clearance": round(best_dist, 2),
+        "clearance_relaxed": True,
         "limit_y": limit_y,
-        "start_y": start_y,
-        "ceiling": ceiling,
+        "reason": "clearance_relaxed: bestmöglicher Abstand ohne Blockade gewählt",
     }
 
 
@@ -282,6 +316,303 @@ def plan_strikethrough(
             },
         },
         "underline_fix.plan_strikethrough",
+    )
+
+
+def _stroke_bbox(stroke: dict[str, Any]) -> list[float] | None:
+    pts = stroke.get("points") or []
+    if not pts:
+        return None
+    xs = [float(p[0]) for p in pts]
+    ys = [float(p[1]) for p in pts]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _boxes_overlap(a: list[float], b: list[float], slack: float = 0.0) -> bool:
+    return (
+        a[0] <= b[2] + slack
+        and a[2] >= b[0] - slack
+        and a[1] <= b[3] + slack
+        and a[3] >= b[1] - slack
+    )
+
+
+def _is_checkbox_like_box(box: list[float], *, min_size: float = 25.0, max_size: float = 220.0) -> bool:
+    bw = float(box[2]) - float(box[0])
+    bh = float(box[3]) - float(box[1])
+    if bw < min_size or bh < min_size or bw > max_size or bh > max_size:
+        return False
+    ratio = bw / bh
+    return 0.55 <= ratio <= 1.8
+
+
+def find_checkbox_bbox(
+    page_dict: dict[str, Any],
+    search_bbox: list[float],
+) -> list[float] | None:
+    """Sucht eine handgezeichnete Checkbox `[ ]` innerhalb eines Zeilen-/Regions-Rechtecks."""
+    sx0, sy0, sx1, sy1 = (float(v) for v in search_bbox)
+    search_pad = 24.0
+    query = [sx0 - search_pad, sy0 - search_pad, sx1 + search_pad, sy1 + search_pad]
+
+    candidates: list[tuple[list[float], dict[str, Any]]] = []
+    for stroke in page_dict.get("strokes") or []:
+        if stroke.get("author") == "agent":
+            continue
+        bb = _stroke_bbox(stroke)
+        if bb is None:
+            continue
+        w = bb[2] - bb[0]
+        h = bb[3] - bb[1]
+        if w > 240.0 or h > 240.0:
+            continue
+        if _boxes_overlap(bb, query, slack=0.0):
+            candidates.append((bb, stroke))
+
+    if not candidates:
+        return None
+
+    # Union-Find über nahe Striche (z. B. 1–4 Striche einer Box).
+    n = len(candidates)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[ri] = rj
+
+    cluster_slack = 10.0
+    for i in range(n):
+        for j in range(i + 1, n):
+            if _boxes_overlap(candidates[i][0], candidates[j][0], slack=cluster_slack):
+                union(i, j)
+
+    groups: dict[int, list[int]] = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+
+    # Sowohl ganze Cluster als auch große Einzelstriche (1-Strich-Kästchen) bewerten.
+    boxes_to_score: list[tuple[list[float], list[dict[str, Any]]]] = []
+    for idxs in groups.values():
+        bbs = [candidates[i][0] for i in idxs]
+        grp_box = [
+            min(b[0] for b in bbs),
+            min(b[1] for b in bbs),
+            max(b[2] for b in bbs),
+            max(b[3] for b in bbs),
+        ]
+        boxes_to_score.append((grp_box, [candidates[i][1] for i in idxs]))
+        if len(idxs) > 1:
+            for i in idxs:
+                boxes_to_score.append((candidates[i][0], [candidates[i][1]]))
+
+    best_box: list[float] | None = None
+    best_score = float("-inf")
+    for box, strokes_in in boxes_to_score:
+        w = box[2] - box[0]
+        h = box[3] - box[1]
+        if not (36.0 <= w <= 190.0 and 36.0 <= h <= 190.0):
+            continue
+        ratio = w / h
+        if not (0.55 <= ratio <= 1.75):
+            continue
+        # Innenraum prüfen: eine leere Checkbox hat fast alle Punkte am Rand, nicht im Zentrum.
+        cx = (box[0] + box[2]) / 2.0
+        cy = (box[1] + box[3]) / 2.0
+        inner_rx = w * 0.22
+        inner_ry = h * 0.22
+        total_pts = 0
+        inner_pts = 0
+        for st in strokes_in:
+            for pt in st.get("points") or []:
+                total_pts += 1
+                if abs(float(pt[0]) - cx) <= inner_rx and abs(float(pt[1]) - cy) <= inner_ry:
+                    inner_pts += 1
+        hollow_ratio = 1.0 - (inner_pts / total_pts) if total_pts > 0 else 0.0
+        if hollow_ratio < 0.70:
+            continue
+        aspect_score = min(w, h) / max(w, h)
+        area_score = min(1.0, (w * h) / 7000.0)
+        score = hollow_ratio * 2.2 + aspect_score * 1.5 + area_score * 1.0
+        if score > best_score:
+            best_score = score
+            best_box = [round(v, 2) for v in box]
+
+    return best_box
+
+
+def plan_checkbox_tick(
+    cm: Any,
+    page: Any,
+    request: Any,
+    *,
+    default_color: str = "green",
+    color_override: str | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Setzt einen Haken zentriert IN eine Checkbox (direkte Box oder erkannt in einer Zeile)."""
+    resolved = page.resolve(request.target)
+    if resolved.level in ("page", "point"):
+        return (
+            {
+                "strokes": [],
+                "lines": [],
+                "skipped": [],
+                "reason": "unsupported_target",
+                "metrics": {"level": resolved.level, "reason": "unsupported_target"},
+            },
+            "underline_fix.plan_checkbox_tick",
+        )
+
+    box = [float(v) for v in resolved.bbox.as_list()]
+    page_dict = cm.to_underline_page_dict(page)
+    line_index = resolved.line_index if resolved.line_index is not None else -1
+
+    if _is_checkbox_like_box(box):
+        checkbox_box = box
+        detection = "direct_box"
+    else:
+        found = find_checkbox_bbox(page_dict, box)
+        if found is not None:
+            checkbox_box = found
+            detection = "detected_checkbox"
+        else:
+            checkbox_box = box
+            detection = "fallback_center"
+
+    cx0, cy0, cx1, cy1 = checkbox_box
+    cbw = max(1.0, cx1 - cx0)
+    cbh = max(1.0, cy1 - cy0)
+    cx = (cx0 + cx1) / 2.0
+    cy = (cy0 + cy1) / 2.0
+    size = max(24.0, min(cbw, cbh) * 0.68)
+    width = (
+        float(request.style.width_px)
+        if request.style.width_px is not None
+        else max(4.0, min(6.0, round(size * 0.12, 2)))
+    )
+    color = color_override or default_color
+    stroke = {
+        "points": tick_mod.tick_points(cx, cy, size),
+        "color": color,
+        "width": width,
+        "kind": KIND,
+        "line": line_index,
+    }
+    return (
+        {
+            "strokes": [stroke],
+            "lines": [line_index] if line_index >= 0 else [],
+            "skipped": [],
+            "reason": None,
+            "metrics": {
+                "detection": detection,
+                "checkbox_bbox": [round(v, 2) for v in checkbox_box],
+                "center": [round(cx, 2), round(cy, 2)],
+                "size": round(size, 2),
+                "clearance_relaxed": True,
+            },
+        },
+        "underline_fix.plan_checkbox_tick",
+    )
+
+
+def plan_tick_smart(
+    cm: Any,
+    page: Any,
+    request: Any,
+    *,
+    color_override: str | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Haken: bei quadratischem Ziel-Rechteck IN die Box, sonst neben die Zeile ohne Blockade."""
+    resolved = page.resolve(request.target)
+    if resolved.level == "rect" and _is_checkbox_like_box(resolved.bbox.as_list()):
+        return plan_checkbox_tick(
+            cm,
+            page,
+            request,
+            default_color=tick_mod.COLOR,
+            color_override=color_override,
+        )
+
+    params = cm.map_to_tick_params(page, request)
+    page_dict = params["page"]
+    lines = params["lines"]
+    selection = params.get("selection") or []
+
+    agreed_plan = False
+    if selection:
+        by_index = {int(ln["index"]): ln for ln in lines}
+        agreed_plan = all(
+            by_index.get(int(i), {}).get("agreed")
+            and not by_index.get(int(i), {}).get("unreadable")
+            for i in selection
+            if int(i) in by_index
+        )
+
+    if agreed_plan and selection:
+        out = tick_mod.plan_ticks(page_dict, lines, selection)
+        if color_override:
+            for st in out.get("strokes") or []:
+                st["color"] = color_override
+        if out.get("strokes"):
+            return out, "underline_agent.tick.plan_ticks"
+
+    box = [float(v) for v in params["box"]]
+    line_index = int(selection[0]) if selection else -1
+    stroke = tick_mod.tick_stroke(page_dict, box, line_index)
+    if stroke is not None:
+        if color_override:
+            stroke["color"] = color_override
+        return (
+            {
+                "strokes": [stroke],
+                "lines": [line_index] if line_index >= 0 else [],
+                "skipped": [],
+                "reason": None,
+                "metrics": {"clearance_relaxed": False},
+            },
+            "underline_agent.tick.tick_stroke",
+        )
+
+    # Weiche Präferenz: wenn neben der Zeile kein strikter Abstand frei ist, trotzdem platzieren.
+    x0, y0, x1, y1 = box
+    page_w = float(page_dict.get("width") or 1620.0)
+    page_h = float(page_dict.get("height") or 2160.0)
+    size = tick_mod.SIZE
+    half = 0.58 * size + tick_mod.WIDTH / 2.0
+    cy = min(max((y0 + y1) / 2.0, tick_mod.MARGIN + half), page_h - tick_mod.MARGIN - half)
+    right_cx = x1 + tick_mod.GAP + half
+    if right_cx + half <= page_w - tick_mod.MARGIN:
+        cx = right_cx
+    else:
+        left_cx = x0 - tick_mod.GAP - half
+        cx = left_cx if left_cx - half >= tick_mod.MARGIN else min(right_cx, page_w - tick_mod.MARGIN - half)
+    fallback_stroke = {
+        "points": tick_mod.tick_points(cx, cy, size),
+        "color": color_override or tick_mod.COLOR,
+        "width": tick_mod.WIDTH,
+        "kind": KIND,
+        "line": line_index,
+    }
+    return (
+        {
+            "strokes": [fallback_stroke],
+            "lines": [line_index] if line_index >= 0 else [],
+            "skipped": [],
+            "reason": None,
+            "metrics": {
+                "clearance_relaxed": True,
+                "center": [round(cx, 2), round(cy, 2)],
+                "reason": "clearance_relaxed: Haken trotz engem Abstand platziert",
+            },
+        },
+        "underline_fix.plan_tick_smart",
     )
 
 

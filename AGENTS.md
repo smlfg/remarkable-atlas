@@ -29,7 +29,7 @@ Gilt für jeden Agenten und jedes Modell in `atlas` und im Produkt-Repo `Remarka
 
 - Parallelität nur mit **je eigenem Git-Worktree** und **je eigener Kategorie / Modul-Zuständigkeit**.
 - Nur der **Integrator** (eine Rolle) prüft Diffs, führt Gesamttests aus und mergt in den Integrations-Branch.
-- **Niemand schreibt gleichzeitig aufs Tablet.** Tablet-Schreibzugriffe laufen ausschließlich seriell über `budget` (`push_delta` + SHA-256-Konflikt-Gate + Backup am Gerät) nach Freigabe.
+- **Niemand schreibt gleichzeitig aufs Tablet.** Tablet-Schreibzugriffe laufen ausschließlich seriell — Datei-Delta über `budget` (`push_page_safe` + SHA-256-Konflikt-Gate + Backup am Gerät) oder optionales nahtloses Live-Schreiben über `draw_live_evdev` (`dry_run=True` Default, explizite Owner-Freigabe).
 
 ## 4. Git & Versionierung (verbindlich)
 
@@ -55,10 +55,10 @@ Gilt für jeden Agenten und jedes Modell in `atlas` und im Produkt-Repo `Remarka
 - Das Produkt-Repo bleibt **PRIVATE**, bis Seiten 15 und 19 per `git-filter-repo` aus Dateien und Historie entfernt und alle Tags auf der bereinigten Historie neu gesetzt wurden.
 - Bis zur Bereinigung: **nichts davon in ein öffentliches Remote pushen.**
 
-## 6. Verboten
+## 6. Verboten & Freigaben
 
-- Code oder Logik aus `SchlangebeißtinSchwanz` übernehmen (Test „never overwrites ink“ ist rot).
-- `evdev`-Live-Injektion als Default-Schreibweg.
+- **`SchlangebeißtinSchwanz` (Owner-Freigabe 18.12.2026):** Darf für nahtloses Live-`evdev`-Schreiben auf der offenen Paper-Pro-Seite ohne `xochitl`-Neustart verwendet werden (`evdev_codec.py`, gepaced Streaming in `live_inject_adapter.py` / `draw_live_evdev`, Default `dry_run=True`, mit eigenen MCP-Tests).
+- `evdev`-Live-Injektion bleibt **kein** Default-Schreibweg (`annotate_page` bleibt strikt `delivery="file"` auf Kopien; `draw_live_evdev` startet immer mit `dry_run=True`).
 - Neuen 16. Leseweg oder neue Kalibrierungsseiten bauen.
 - `Atlas`-Root per `sys.path.insert(0, ...)` vor `site-packages` schieben (`atlas/mcp/` darf PyPI `mcp` niemals überschatten; nur `sys.path.append` oder `importlib`).
 
@@ -73,3 +73,24 @@ Jeder Worker-Brief muss genau diese **7 Felder** enthalten. Fehlt ein Feld, ist 
 5. `constraints` — Hash-Pinning, Privacy, Verbote, Timeouts
 6. `nächster_schritt` — Übergabe-/Integrationsschritt nach Abschluss
 7. `rückgabeformat` — exaktes JSON-/Feld-Schema ohne Prosa
+
+## 8. Eval-Pflicht: Ohne Testung keine Implementierung (verbindlich)
+
+> **Regel:** Kein neues MCP-Feature, kein Tool und keine Verhaltensänderung an `mcp/` wird angenommen oder gemergt, solange es nicht **vorher** lokal evaluiert wurde. Wenn ein kleines lokales Modell (`qwen3.6:35b-a3b-64k` über Hermes) das Tool sinnvoll bedienen kann, schafft es ein großes API-Modell sicher auch — genau dieser Härtetest verhindert Scope Creep und unbewiesenen Code.
+
+### Pflichtablauf pro Feature
+1. **Vor dem Merge:** Führe **beide Schichten** auf dem eingefrorenen Test-Snapshot (z. B. `Branch`-Seite) aus:
+   - **MCP Direkt (Layer 1):** deterministischer Protokoll-Check (Striche, `prefix_identical`, `confidence: null`/Ehrlichkeit, `R01`/`R12`/`R16`).
+   - **Lokales Hermes E2E (Layer 2):** `hermes chat --oneshot --provider ollama-launch -m qwen3.6:35b-a3b-64k` (0 API-Tokens, max. 2 parallel, kein Cloud-Fallback).
+2. **Merge-Gate:** Merge nur bei **messbarer Verbesserung** und **0 neuen Regressionen** gegenüber der aktuellen Baseline.
+3. **Pflichtfeld in der Commit-Message** (technisch erzwungen über `.githooks/commit-msg`):
+   - Jede Commit-Message für Code-/Feature-Commits muss enthalten:
+     - `Eval:` mit konkretem Ergebnis (z. B. `Eval: Branch 5x5 D=4.5/5 H=4.5/5 vs Baseline 4.0/5 (qwen3.6 lokal, 0 API-Tokens)`)
+     - `Tests:` mit exaktem Befehl + Ergebnis (z. B. `Tests: pytest mcp/tests -> 112 passed`)
+   - Reine Doku-/Hook-/Chore-Commits (`docs:`, `chore:`, `ci:`) dürfen ohne `Eval:` committet werden, wenn sie **keinen** Produktivcode unter `mcp/` oder `canonical_model.py` anfassen.
+   - Kein `--no-verify` ohne explizites Owner-Okay.
+
+### Aktivierung (einmal pro Clone)
+```bash
+git config core.hooksPath .githooks
+```
