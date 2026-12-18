@@ -1,0 +1,293 @@
+"""Tests für remarkable-atlas MCP-Server (transport, tools, Adapter-Fallbacks)."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import shutil
+import sys
+from pathlib import Path
+from types import ModuleType
+import pytest
+
+_REPO = Path(__file__).resolve().parents[2]
+_MCP = _REPO / "mcp"
+_CORPUS = _REPO / "corpus"
+_CORPUS_RM = _CORPUS / "pages" / "17_underline_real_x.rm"
+_UNDERLINE = Path("/Users/samuelfleig/Projects/01_WORK/Remarkable/underline")
+
+for path in (_REPO, _MCP, _UNDERLINE):
+    s = str(path)
+    if s not in sys.path:
+        sys.path.append(s)
+
+from remarkable_atlas_mcp import transport  # noqa: E402
+from remarkable_atlas_mcp.server import (  # noqa: E402
+    annotate_page_impl,
+    read_page_impl,
+    server,
+)
+from underline_agent import page as page_mod  # noqa: E402
+
+
+def _manifest_entry(page_id: str) -> dict:
+    manifest = json.loads((_CORPUS / "manifest.json").read_text(encoding="utf-8"))
+    return next(e for e in manifest["pages"] if e["id"] == page_id)
+
+
+def _probe_sequence(outcomes: list[tuple[bool, str]]):
+    calls: list[str] = []
+    idx = {"i": 0}
+
+    def runner(host: str, _timeout: float) -> tuple[bool, str]:
+        calls.append(host)
+        i = idx["i"]
+        idx["i"] += 1
+        ok, grund = outcomes[min(i, len(outcomes) - 1)]
+        return ok, grund
+
+    return runner, calls
+
+
+class TestTransportHealth:
+    def test_usb_fail_wlan_wins(self):
+        runner, calls = _probe_sequence(
+            [(False, "usb down"), (True, ""), (True, "")],
+        )
+        result = transport.check_health(probe_runner=runner)
+        assert result["ergebnis"]["transport"] == "wlan"
+        assert result["ergebnis"]["reachable"] is True
+        assert len(result["fehlgeschlagen"]) == 1
+        assert calls[0] == "remarkable-usb"
+        assert calls[1] == "remarkable-wlan"
+
+    def test_usb_and_wlan_fail_tailscale_wins(self):
+        runner, _calls = _probe_sequence(
+            [(False, "a"), (False, "b"), (True, "")],
+        )
+        result = transport.check_health(probe_runner=runner)
+        assert result["ergebnis"]["transport"] == "tailscale"
+        assert result["methode"] == "tailscale"
+        assert len(result["fehlgeschlagen"]) == 2
+
+    def test_all_fail(self):
+        runner, _calls = _probe_sequence(
+            [(False, "e1"), (False, "e2"), (False, "e3")],
+        )
+        result = transport.check_health(probe_runner=runner)
+        assert result["ergebnis"]["reachable"] is False
+        assert len(result["fehlgeschlagen"]) == 3
+
+
+class TestReadPage:
+    def test_corpus_17_direct(self):
+        entry = _manifest_entry("17_underline_real_x")
+        out = read_page_impl(
+            str(_CORPUS_RM),
+            page_uuid=entry["id"],
+        )
+        assert "page" in out["ergebnis"]
+        assert out["ergebnis"]["page"]["id"]
+        assert out["methode"]
+        if not (_MCP / "remarkable_atlas_mcp" / "read_adapter.py").exists():
+            assert any(
+                f["methode"] == "read_adapter_unavailable"
+                for f in out["fehlgeschlagen"]
+            )
+
+    def test_list_tools_registers_core_tools(self):
+        tools = asyncio.run(server.list_tools())
+        names = {t.name for t in tools}
+        assert names >= {"health", "read_page", "annotate_page"}
+
+
+def _corpus_page(page_uuid: str | None = None):
+    from canonical_model import from_rm_file
+
+    return from_rm_file(str(_CORPUS_RM), page_uuid=page_uuid)
+
+
+def _pick_line(preferred_index: int = 3, *, page_uuid: str | None = None):
+    page = _corpus_page(page_uuid=page_uuid)
+    lines = page.all_lines()
+    assert lines, "corpus page must expose handwriting lines"
+    for ln in lines:
+        if ln.index == preferred_index:
+            return ln
+    return lines[min(preferred_index, len(lines) - 1)]
+
+
+def _line_target(
+    _read_result: dict,
+    line_index: int = 3,
+    *,
+    page_uuid: str | None = None,
+) -> dict:
+    line = _pick_line(line_index, page_uuid=page_uuid)
+    return {"kind": "element_id", "element_id": line.id}
+
+
+def _rect_for_line(
+    _read_result: dict,
+    line_index: int = 3,
+    *,
+    page_uuid: str | None = None,
+) -> dict:
+    line = _pick_line(line_index, page_uuid=page_uuid)
+    b = line.bbox
+    return {
+        "kind": "rect",
+        "bbox": {"x0": b.x0, "y0": b.y0, "x1": b.x1, "y1": b.y1},
+    }
+
+
+class TestAnnotatePage:
+    def test_underline_writes_agent_layer(self, tmp_path: Path):
+        page_uuid = "17_underline_real_x"
+        read_out = read_page_impl(str(_CORPUS_RM), page_uuid=page_uuid)
+        src = tmp_path / "src.rm"
+        shutil.copy(_CORPUS_RM, src)
+        out = tmp_path / "underlined.rm"
+        target = None
+        for line_index in (3, 2, 1, 0):
+            candidate = _line_target(read_out, line_index, page_uuid=page_uuid)
+            probe = annotate_page_impl(
+                str(src),
+                "underline",
+                candidate,
+                dry_run=True,
+                page_uuid=page_uuid,
+            )
+            if probe["ergebnis"]["strokes"]:
+                target = candidate
+                break
+        assert target is not None, "keine unterstreichbare Zeile auf Corpus-Seite"
+        result = annotate_page_impl(
+            str(src),
+            "underline",
+            target,
+            output_rm_path=str(out),
+            dry_run=False,
+            page_uuid=page_uuid,
+        )
+        assert result["ergebnis"]["strokes"], result
+        assert out.is_file()
+        after = page_mod.read_page(str(out))
+        agent = [s for s in after["strokes"] if s.get("layer") == "Underline Agent"]
+        assert agent
+        assert any(s.get("color") == "red" for s in agent)
+
+    def test_tick_writes_green_mark(self, tmp_path: Path):
+        read_out = read_page_impl(str(_CORPUS_RM), page_uuid="17_underline_real_x")
+        target = _rect_for_line(read_out, 3)
+        src = tmp_path / "src.rm"
+        shutil.copy(_CORPUS_RM, src)
+        out = tmp_path / "tick.rm"
+        result = annotate_page_impl(
+            str(src),
+            "tick",
+            target,
+            output_rm_path=str(out),
+            dry_run=False,
+        )
+        assert result["ergebnis"]["strokes"], result
+        after = page_mod.read_page(str(out))
+        agent = [s for s in after["strokes"] if s.get("layer") == "Underline Agent"]
+        assert agent
+        assert any(s.get("color") == "green" for s in agent)
+
+    def test_rejects_live_inject(self):
+        read_out = read_page_impl(str(_CORPUS_RM))
+        target = _line_target(read_out, 3)
+        result = annotate_page_impl(
+            str(_CORPUS_RM),
+            "underline",
+            target,
+            delivery="live_inject",
+        )
+        assert result["methode"] == "rejected"
+        assert any(f["methode"] == "delivery" for f in result["fehlgeschlagen"])
+
+    def test_tick_rejects_page_target(self):
+        from canonical_model import from_rm_file
+
+        page = from_rm_file(str(_CORPUS_RM))
+        target = {"kind": "element_id", "element_id": page.id}
+        result = annotate_page_impl(str(_CORPUS_RM), "tick", target, dry_run=True)
+        assert any(f["methode"] == "tick" for f in result["fehlgeschlagen"])
+
+
+class TestCircleAdapter:
+    def test_circle_with_mocked_adapter(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        mock = ModuleType("remarkable_atlas_mcp.circle_adapter")
+
+        def _plan(page, request):
+            return {
+                "strokes": [
+                    {
+                        "points": [[10.0, 10.0], [20.0, 20.0], [30.0, 10.0]],
+                        "color": "red",
+                        "width": 4.0,
+                        "kind": "mark",
+                        "line": 0,
+                    },
+                ],
+                "reason": None,
+                "metrics": {},
+            }
+
+        mock.plan_circle_request = _plan
+        monkeypatch.setitem(sys.modules, "remarkable_atlas_mcp.circle_adapter", mock)
+
+        read_out = read_page_impl(str(_CORPUS_RM))
+        target = _line_target(read_out, 3)
+        src = tmp_path / "src.rm"
+        shutil.copy(_CORPUS_RM, src)
+        out = tmp_path / "circle.rm"
+        result = annotate_page_impl(
+            str(src),
+            "circle",
+            target,
+            output_rm_path=str(out),
+            dry_run=False,
+        )
+        assert result["ergebnis"]["strokes"]
+        assert result["methode"] == "remarkable_atlas_mcp.circle_adapter.plan_circle_request"
+
+    def test_circle_missing_adapter_report(self, monkeypatch: pytest.MonkeyPatch):
+        read_out = read_page_impl(str(_CORPUS_RM))
+        target = _line_target(read_out, 3)
+        monkeypatch.setitem(sys.modules, "remarkable_atlas_mcp.circle_adapter", None)
+        result = annotate_page_impl(
+            str(_CORPUS_RM),
+            "circle",
+            target,
+            dry_run=True,
+        )
+        assert result["methode"] == "circle_adapter_unavailable"
+        assert any(
+            f["methode"] == "circle_adapter_unavailable" for f in result["fehlgeschlagen"]
+        )
+
+
+class TestAdapterFallbacks:
+    def test_read_page_reports_missing_read_adapter(self, monkeypatch: pytest.MonkeyPatch):
+        import builtins
+
+        real_import = builtins.__import__
+
+        def blocked(name, *args, **kwargs):
+            if name == "remarkable_atlas_mcp.read_adapter":
+                raise ImportError("blocked for test")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", blocked)
+        out = read_page_impl(str(_CORPUS_RM))
+        assert out["methode"] == "canonical_model.from_rm_file"
+        assert any(f["methode"] == "read_adapter_unavailable" for f in out["fehlgeschlagen"])
+
+
+def test_canonical_model_hash_unchanged():
+    digest = hashlib.sha256((_REPO / "canonical_model.py").read_bytes()).hexdigest()
+    assert digest == "4e8e8700a6ca6233ce76569b3881be2554e61a3ff11ecfda21581b534c303f14"

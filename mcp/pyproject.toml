@@ -1,0 +1,24 @@
+[project]
+name = "remarkable-atlas-mcp"
+version = "0.1.0"
+description = "Atlas MCP shell: health, read_page, annotate_page for reMarkable .rm workflows"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.0.0",
+    "pydantic>=2.0",
+    "rmscene>=0.7",
+]
+
+[project.scripts]
+remarkable-atlas-mcp = "remarkable_atlas_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["remarkable_atlas_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
