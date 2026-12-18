@@ -11,13 +11,15 @@ Dieses Verzeichnis ist die **harness-agnostische Hülle** um den bestehenden MCP
 | `scripts/run_mcp.sh` | Symlink-sicherer Launcher (`PYTHONPATH` nur `mcp/`, CWD nie Atlas-Root) |
 | `configs/` | Drop-in-Snippets für Claude Code, Cursor und Codex |
 
-## MCP-Tools (9) — Kategorien
+## MCP-Tools (13) — Kategorien
 
 1. **health** — Transport und Erreichbarkeit des Tablets  
-2. **lesen** — `read_page`, `list_ocr_engines`, `ocr_target`, `ocr_consensus`, `render_crop`  
-3. **schreiben** — `annotate_page`, `append_text` (Standard: `delivery=file`)  
-4. **dateien** — `push_page_safe` (Delta, SHA-256-Gates, Backup; `dry_run=true` default)  
+2. **lesen** — `read_page` (optional `device_page_path`, `wait_for_save_s` für BP-01), `list_ocr_engines`, `ocr_target`, `ocr_consensus`, `render_crop`, `find_notebook_pages`  
+3. **schreiben** — `annotate_page` (`preview_png_path` bei Dry-Run), `append_text` (Standard: `delivery=file`); Stiftstrom: `watch_pen_start`, `watch_pen_read`, `watch_pen_stop` (BP-01 / MCP-R17)  
+4. **dateien** — `push_page_safe` (Delta, SHA-256-Gates, Backup; `dry_run=true` default). Echter Push blockierbar mit **`REMARKABLE_ATLAS_DISABLE_PUSH=1`** (BP-02, xochitl-Neustart)  
 5. **erstellen** — Workflow-Skills im Plugin (siehe `skills/`; nicht Teil dieser Manifest-Dateien)
+
+Bekannte Baustein-Probleme: `BEKANNTE-PROBLEME.md` im Atlas-Worktree-Root.
 
 ## Installation
 
@@ -50,7 +52,8 @@ Gleicher Eintrag wie in `mcp_config.json`: `command` = absoluter Pfad zu `run_mc
 Umgebungsvariablen (optional):
 
 - `REMARKABLE_ATLAS_MCP_DIR` — anderes `mcp/`-Verzeichnis  
-- `REMARKABLE_ATLAS_PYTHON` — anderes Python (Default: `~/venvs/global/bin/python3`)
+- `REMARKABLE_ATLAS_PYTHON` — anderes Python (Default: `~/venvs/global/bin/python3`)  
+- `REMARKABLE_ATLAS_DISABLE_PUSH=1` — **kein** echter Geräte-Push (Dry-Run weiter erlaubt); Schutz vor xochitl-Neustart und Rauswurf aus der offenen Seite (BP-02)
 
 ## Optionaler Companion
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 import json
 import dataclasses
 import io
@@ -16,6 +17,7 @@ from mcp.server import MCPServer
 from remarkable_atlas_mcp import transport
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+_SERVER_STARTED_AT = datetime.now(timezone.utc).isoformat()
 _UNDERLINE_ROOT = Path("/Users/samuelfleig/Projects/01_WORK/Remarkable/underline")
 
 _LIVE_PATH_MARKERS = (
@@ -359,41 +361,9 @@ def read_page_impl(
 
 
 def _plan_underline(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any], str]:
-    from underline_agent.plan import _place, plan, underline_width
+    from remarkable_atlas_mcp.underline_fix import plan_underline_full_first
 
-    params = cm.map_to_underline_params(page, request)
-    mode = params["mode"]
-    if mode == "plan":
-        out = plan(
-            params["page"],
-            params["selection"],
-            width=params.get("width"),
-            gap=params.get("gap"),
-            color=params.get("color", "red"),
-        )
-        return out, "underline_agent.plan.plan"
-
-    stroke = _place(
-        params["page"],
-        params["box"],
-        int(params["line_index"]),
-        underline_width(params["box"], params.get("width")),
-        float(params["gap"]),
-        limit_y=params.get("limit_y"),
-    )
-    if stroke is not None:
-        stroke["color"] = params.get("color", "red")
-    strokes = [stroke] if stroke else []
-    skipped: list[dict[str, Any]] = []
-    if not strokes:
-        skipped.append({"index": params["line_index"], "reason": "no_free_space"})
-    reason = None if strokes else "no_free_space"
-    return {
-        "strokes": strokes,
-        "lines": [params["line_index"]] if strokes else [],
-        "skipped": skipped,
-        "reason": reason,
-    }, "underline_agent.plan._place"
+    return plan_underline_full_first(cm, page, request)
 
 
 def _plan_tick(cm: Any, page: Any, request: Any) -> tuple[dict[str, Any], str]:
@@ -461,6 +431,7 @@ def annotate_page_impl(
     page_uuid: str | None = None,
     cache_dir: str | None = None,
     gap_px: float = 12.0,
+    preview_png_path: str | None = None,
 ) -> dict[str, Any]:
     cm = _load_canonical()
     fehlgeschlagen: list[dict[str, str]] = []
@@ -553,7 +524,13 @@ def annotate_page_impl(
         }
 
     strokes = list(plan_result.get("strokes") or [])
-    metrics = dict(plan_result.get("metrics") or {})
+    raw_metrics = plan_result.get("metrics")
+    if isinstance(raw_metrics, dict):
+        metrics = dict(raw_metrics)
+    elif isinstance(raw_metrics, list):
+        metrics = {"decisions": raw_metrics}
+    else:
+        metrics = {}
     metrics["reason"] = plan_result.get("reason")
     metrics["skipped"] = plan_result.get("skipped", [])
 
@@ -576,10 +553,26 @@ def annotate_page_impl(
         }
 
     if dry_run:
+        from remarkable_atlas_mcp.underline_fix import render_annotation_preview
+
+        if preview_png_path:
+            target_preview = Path(preview_png_path)
+        elif output_rm_path:
+            target_preview = Path(output_rm_path).with_suffix(".preview.png")
+        elif cache_dir:
+            target_preview = Path(cache_dir) / "annotate_preview.png"
+        else:
+            target_preview = Path("/tmp/remarkable_atlas_preview.png")
+        saved_preview: str | None = None
+        try:
+            saved_preview = render_annotation_preview(page, strokes, target_preview)
+        except Exception as exc:  # noqa: BLE001
+            fehlgeschlagen.append({"methode": "preview_png", "grund": str(exc)})
         return {
             "ergebnis": {
                 "strokes": strokes,
                 "output_rm_path": None,
+                "preview_png_path": saved_preview,
                 "dry_run": True,
                 "metrics": metrics,
             },
@@ -644,8 +637,12 @@ server = MCPServer("remarkable-atlas", instructions=_INSTRUCTIONS)
 
 @server.tool()
 def health(timeout_s: float = 3.0) -> dict:
-    """SSH-Erreichbarkeit des Tablets (usb, dann wlan, dann tailscale)."""
-    return transport.check_health(timeout_s=timeout_s)
+    """SSH-Erreichbarkeit des Tablets (usb, dann wlan, dann tailscale) inkl. Server-Metadaten."""
+    return transport.check_health(
+        timeout_s=timeout_s,
+        started_at=_SERVER_STARTED_AT,
+        repo_root=_REPO_ROOT,
+    )
 
 
 def _page_summary(page: dict, include_strokes: bool) -> None:
@@ -672,7 +669,7 @@ def _page_summary(page: dict, include_strokes: bool) -> None:
 
 @server.tool()
 def read_page(
-    rm_path: str,
+    rm_path: str | None = None,
     page_uuid: str | None = None,
     default_content_type: str = "text",
     cache_dir: str | None = None,
@@ -682,15 +679,70 @@ def read_page(
     include_strokes: bool = False,
     ocr_mode: Literal["consensus", "fast", "none"] = "fast",
     tutor: dict | None = None,
+    device_page_path: str | None = None,
+    host: str | None = None,
+    previous_sha256: str | None = None,
+    wait_for_save_s: float = 0.0,
 ) -> types.CallToolResult:
-    """Return a full PNG and structure. Local Apple Vision adds unverified text by default. Use none to disable OCR. tutor prüft eine übergebene Abschrift und unterstreicht nur im Dry-Run."""
+    """Return a full PNG and structure. Optional device_page_path fetches from tablet with honest save_status (BP-01/R17)."""
     from remarkable_atlas_mcp.read_adapter import read_page_from_rm, render_page_image
+
+    snapshot_info: dict[str, Any] | None = None
+    if device_page_path and not rm_path:
+        from remarkable_atlas_mcp.device_adapter import fetch_device_page_impl
+
+        snap_res = fetch_device_page_impl(
+            device_page_path,
+            cache_dir or "/tmp/remarkable_atlas_snapshots",
+            host=host,
+            previous_sha256=previous_sha256,
+            wait_for_save_s=wait_for_save_s,
+            timeout_s=timeout_s,
+        )
+        snap_data = snap_res.get("ergebnis") or {}
+        if not snap_data.get("local_rm_path"):
+            err_json = json.dumps(snap_res, ensure_ascii=False, separators=(",", ":"))
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text=err_json)],
+                structured_content=snap_res,
+                is_error=True,
+            )
+        rm_path = str(snap_data["local_rm_path"])
+        snapshot_info = snap_data
+    elif device_page_path and rm_path:
+        err_payload = {
+            "ergebnis": {},
+            "methode": "read_page",
+            "fehlgeschlagen": [
+                {"methode": "args", "grund": "Genau eine Quelle angeben: rm_path oder device_page_path."}
+            ],
+        }
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=json.dumps(err_payload, ensure_ascii=False))],
+            structured_content=err_payload,
+            is_error=True,
+        )
+    elif not rm_path:
+        err_payload = {
+            "ergebnis": {},
+            "methode": "read_page",
+            "fehlgeschlagen": [
+                {"methode": "args", "grund": "rm_path oder device_page_path ist erforderlich."}
+            ],
+        }
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=json.dumps(err_payload, ensure_ascii=False))],
+            structured_content=err_payload,
+            is_error=True,
+        )
 
     result = read_page_from_rm(
         rm_path, page_uuid=page_uuid, default_content_type=default_content_type,
         cache_dir=cache_dir, strategies=strategies, timeout_s=timeout_s,
         include_strokes=include_strokes, ocr_mode=ocr_mode,
     )
+    if snapshot_info is not None:
+        result.setdefault("metrics", {})["snapshot"] = snapshot_info
     scale = 0.5
     image, origin = render_page_image(result.pop("page"), scale=scale)
     buf = io.BytesIO()
@@ -874,8 +926,9 @@ def annotate_page(
     page_uuid: str | None = None,
     cache_dir: str | None = None,
     gap_px: float = 12.0,
+    preview_png_path: str | None = None,
 ) -> dict:
-    """Plant Annotierungsstriche und schreibt sie bei delivery=file auf eine Ausgabekopie."""
+    """Plant Annotierungsstriche (volle Breite zuerst bei underline) und liefert im Dry-Run ein Vorschau-PNG."""
     return annotate_page_impl(
         rm_path,
         gesture,
@@ -887,7 +940,78 @@ def annotate_page(
         page_uuid=page_uuid,
         cache_dir=cache_dir,
         gap_px=gap_px,
+        preview_png_path=preview_png_path,
     )
+
+
+@server.tool()
+def find_notebook_pages(
+    name: str,
+    host: str | None = None,
+    timeout_s: float = 15.0,
+) -> dict:
+    """Löst einen Notizbuchnamen per SSH in Seiten-UUIDs und device_page_path auf (verweigert Mehrdeutigkeit)."""
+    from remarkable_atlas_mcp.device_adapter import find_notebook_pages_impl
+
+    return find_notebook_pages_impl(name, host=host, timeout_s=timeout_s)
+
+
+@server.tool()
+def watch_pen_start(
+    host: str | None = None,
+    device: str = "/dev/input/event2",
+    timeout_s: float = 5.0,
+) -> dict:
+    """Startet den rein lesenden Live-Stiftstrom (ADR-010) gegen verzögertes xochitl-Speichern (BP-01/R17)."""
+    from remarkable_atlas_mcp.pen_watch_adapter import watch_pen_start_impl
+
+    return watch_pen_start_impl(host=host, device=device, timeout_s=timeout_s)
+
+
+@server.tool()
+def watch_pen_read(
+    png_out_path: str | None = None,
+    only_new: bool = True,
+    filter_ui: bool = True,
+    crop: bool = True,
+    pad: int = 40,
+) -> types.CallToolResult:
+    """Liest Striche aus dem aktiven Live-Stiftstrom (Bild + Metadaten; keine rohen Bytes im JSON)."""
+    from remarkable_atlas_mcp.pen_watch_adapter import watch_pen_read_impl
+
+    bundle = watch_pen_read_impl(
+        png_out_path=png_out_path,
+        only_new=only_new,
+        filter_ui=filter_ui,
+        crop=crop,
+        pad=pad,
+    )
+    payload = bundle["result"]
+    png_bytes = bundle.get("png_bytes")
+    content: list[Any] = []
+    if png_bytes:
+        content.append(
+            types.ImageContent(
+                type="image",
+                mime_type="image/png",
+                data=base64.b64encode(png_bytes).decode("ascii"),
+            )
+        )
+    content.append(
+        types.TextContent(
+            type="text",
+            text=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        )
+    )
+    return types.CallToolResult(content=content, structured_content=payload)
+
+
+@server.tool()
+def watch_pen_stop() -> dict:
+    """Beendet den aktiven Live-Stiftstrom sauber und liefert die Abschlussstatistik."""
+    from remarkable_atlas_mcp.pen_watch_adapter import watch_pen_stop_impl
+
+    return watch_pen_stop_impl()
 
 
 def main() -> None:

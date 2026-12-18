@@ -1,0 +1,52 @@
+# Bekannte Probleme und Fixes (reMarkable Atlas)
+
+Kompakte Protokollierung für Außen-Tests und Agenten. Siehe auch `bench/MCP-ANFORDERUNGEN.md` (Anforderungen MCP-R01–R17) und Plugin-`rules/AGENTS.md` (BP-01-Verhalten).
+
+## BP-01 · Verzögertes und unregelmäßiges Tablet-Speichern (xochitl)
+
+**Symptom:** Auf dem Tablet erscheint „done“ (Speichern abgeschlossen), der Agent holt die Seite kurz danach per `read_page` / Hash — und meldet fälschlich „nichts geändert“, obwohl Samuel gerade geschrieben hat.
+
+**Beleg Lauf 2 (18.12.2026, Notizbuch „Branch“):** „done“ **21:35:05**, `read_page` **21:35:09**, `.rm` auf dem Gerät tatsächlich aktualisiert **21:35:18** (~9 s Verzögerung; Hash wirkte zwischenzeitlich unverändert).
+
+**Frühere Messungen:**
+
+| Quelle | Verzögerung |
+|--------|-------------|
+| `CherryPicking/docs/STATUS.md` | 10,1 s |
+| `keepitsimple/archiv/REPORT-xochitl.md` (Archiv) | 24 s / 33 s / 79 s |
+
+**Bekannter Fix (ADR-010):** Live-Lesen aus dem Stiftstrom statt nur aus der `.rm`-Datei.
+
+- ADR: `/Users/samuelfleig/Projects/01_WORK/Remarkable/CherryPicking/docs/adr/010-live-read-from-pen-stream.md`
+- Referenzimplementierung: `/Users/samuelfleig/Projects/01_WORK/Remarkable/CherryPicking/src/cherry/pen.py` (read-only `/dev/input/event2`; 0 verlorene Striche; Daten typisch 0,2–0,5 s alt)
+
+**Im MCP (Zielbild, MCP-R17):**
+
+- Stiftstrom: `watch_pen_start` → während Schreiben `watch_pen_read` → `watch_pen_stop`
+- Dateiweg: `read_page` mit `device_page_path`, optional `wait_for_save_s`, Felder `previous_sha256` und `save_status="not_yet_saved"` statt „leer“ zu behaupten
+
+**Grenzen:**
+
+- Strom zeigt nur Striche, die **während** des Zuhörens entstehen (kein rückwirkendes Replay der ganzen Seite).
+- Undo, Lasso und andere UI-Aktionen sind im Strom unsichtbar.
+- Persistierte **`.rm` auf dem Gerät** bleibt die Bestätigung für gespeicherten Stand.
+
+---
+
+## BP-02 · xochitl-Neustart beim Zurückschreiben (`budget/device.py`)
+
+**Symptom:** Delta-Push / Zurückschreiben einer `.rm` stoppt und startet **xochitl** neu — Samuel wird aus der **offenen Seite** geworfen.
+
+**Schutz:** Umgebungsvariable **`REMARKABLE_ATLAS_DISABLE_PUSH=1`** — Schreibsperre für echten Push; **Dry-Run** von `push_page_safe` bleibt erlaubt.
+
+**Alternative ohne Neustart (nur Sonderfall):** evdev-Schreiben direkt aufs Display — **nur** farbfrei, kalibriert, experimentell; **nicht** Standard und nicht Default in Agent-Workflows.
+
+---
+
+## BP-03 · `underline/plan.py` — `fraction=0.25` verkürzt die Unterstreichung
+
+**Symptom:** Schleifenreihenfolge „`step` außen, `fraction` innen“ bei Unterlänge: Strich nur ~25 % der Zielbreite statt voller Breite mit 4 px tiefer Verlauf.
+
+**Beleg Lauf 2:** `annotate_page` mit `fraction: 0.25` unterstrich nur unter „unter“, nicht das ganze Wort; Vorschau-PNG lag außerhalb des erwarteten Lesebereichs.
+
+**Fix (geplant / Parallel-Worktree):** `mcp/remarkable_atlas_mcp/underline_fix.py` — volle Breite zuerst, negativer linker Rand für negative Wort-x, Vorschau-PNG im Antwortvertrag (`preview_png_path`). **Kein Status „behoben“** ohne frischen Außen-Nachlauf (MCP-R15).
