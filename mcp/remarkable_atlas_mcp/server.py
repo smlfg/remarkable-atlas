@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import sys
 from pathlib import Path
 from typing import Any, Literal
@@ -53,13 +52,11 @@ def _load_canonical() -> Any:
     if _canonical is not None:
         return _canonical
     _repo_on_path()
-    path = _REPO_ROOT / "canonical_model.py"
-    spec = importlib.util.spec_from_file_location("canonical_model", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"canonical_model nicht ladbar: {path}")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault("canonical_model", mod)
-    spec.loader.exec_module(mod)
+    if "canonical_model" in sys.modules:
+        _canonical = sys.modules["canonical_model"]
+        return _canonical
+    import canonical_model as mod
+
     _canonical = mod
     return mod
 
