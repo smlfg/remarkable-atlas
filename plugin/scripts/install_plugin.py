@@ -55,6 +55,10 @@ EXPECTED_TOOL_NAMES = frozenset(
         "annotate_page",
         "append_text",
         "push_page_safe",
+        "find_notebook_pages",
+        "watch_pen_start",
+        "watch_pen_read",
+        "watch_pen_stop",
     }
 )
 

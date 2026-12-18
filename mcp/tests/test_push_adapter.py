@@ -94,7 +94,8 @@ def test_dry_run_computes_exact_hashes_and_tail(tmp_path: Path):
     assert er["dry_run"] is True
     assert er["base_sha"] == digest(base)
     assert er["out_sha"] == digest(out)
-    assert er["tail_bytes"] == tail
+    assert er["tail_bytes"] == len(tail)
+    assert er["tail_sha"] == digest(tail)
     assert er["base_bytes"] == len(base)
     assert er["out_bytes"] == len(out)
     assert er["backup_path"] == backup
@@ -125,7 +126,8 @@ def test_dry_run_append_strokes_prefix_delta(tmp_path: Path):
         dry_run=True,
     )
     er = result["ergebnis"]
-    assert er["tail_bytes"] == tail
+    assert er["tail_bytes"] == len(tail)
+    assert er["tail_sha"] == digest(tail)
     assert er["base_sha"] == digest(base)
     assert er["out_sha"] == digest(out)
 
