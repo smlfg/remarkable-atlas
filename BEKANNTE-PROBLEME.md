@@ -61,4 +61,4 @@ Kompakte Protokollierung für Außen-Tests und Agenten. Siehe auch `bench/MCP-AN
 
 ## Fehler-Backlog auf GitHub
 
-Deterministische Toolfehler werden automatisch ein Issue, wenn `REMARKABLE_ATLAS_ISSUE_REPO=owner/name` gesetzt ist (Standard aus, nur private Repos). Ablage, Zähler und Log: `~/.local/state/remarkable-atlas/issues/<owner__name>/`. Was nicht gemeldet wird, steht in `_EXPECTED` in `mcp/remarkable_atlas_mcp/issue_reporter.py`. Mit Fake-`gh` getestet; echtes Issue aus einer Hermes-Session: **UNKNOWN**.
+Deterministische Toolfehler werden automatisch ein Issue, wenn `REMARKABLE_ATLAS_ISSUE_REPO=owner/name` gesetzt ist (Standard aus, nur private Repos). Ablage, Zähler und Log: `~/.local/state/remarkable-atlas/issues/<owner__name>/`. Was nicht gemeldet wird, steht in `_EXPECTED` in `mcp/remarkable_atlas_mcp/issue_reporter.py`. Mit Fake-`gh` getestet; echtes Issue aus einer Hermes-Session am 18.12.2026 belegt (Issue 1, Wiederholung nur gezählt).

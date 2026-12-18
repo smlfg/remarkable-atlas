@@ -50,10 +50,13 @@ _EXPECTED: tuple[tuple[str, str], ...] = (
     # Tablet nicht erreichbar (transport.TRANSPORT_CHAIN, live_inject_adapter)
     (r"usb|wlan|tailscale|health", r""),
     (
-        r"ssh\..*|scp|LivePenStream|evdev_stream|budget\.device\.TransferError",
+        r"ssh\..*|scp|LivePenStream|GuardedPenStream|evdev_stream|budget\.device\.TransferError",
         r"(ssh|scp) timeout|timed out|Connection (refused|reset|closed)|No route to host"
-        r"|Could not resolve hostname|Host is down|Network is unreachable|lost connection",
+        r"|Could not resolve hostname|Host is down|Network is unreachable|lost connection"
+        r"|Stiftstrom getrennt|keine Verbindung zum Gerät",
     ),
+    # Schutzablehnung: Live-Strich außerhalb der sichtbaren Seite (live_inject_adapter)
+    (r"bounds", r"außerhalb der sichtbaren Seite"),
     # Schutzablehnung: live_inject (delivery_policy)
     (r"delivery|calibration_gate|sha_gate|color_gate|scroll_gate", r""),
     # Schutzablehnung: Push-Sperre, Präfix- und Konflikt-Gate (push_adapter)

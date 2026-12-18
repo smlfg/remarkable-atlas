@@ -463,3 +463,19 @@ def test_wait_for_save_picks_up_first_stroke_of_empty_page(monkeypatch, tmp_path
     result = da.fetch_device_page_impl(DEVICE_PATH, str(tmp_path), wait_for_save_s=5)
     assert result["ergebnis"]["sha256"] == "a" * 64
     assert result["ergebnis"]["save_status"] == "initial" and result["ergebnis"]["polls"] == 2
+
+
+@pytest.mark.parametrize(
+    "methode, grund",
+    [
+        ("GuardedPenStream", "Stiftstrom getrennt, keine neuen Striche bis zur Wiederverbindung: ssh beendet (exit 255)"),
+        ("GuardedPenStream", "keine Verbindung zum Gerät innerhalb 6.5s"),
+        ("GuardedPenStream", "ssh beendet (exit 255): ssh: Could not resolve hostname x"),
+        ("bounds", "3 Punkt(e) außerhalb der sichtbaren Seite (8..1612 x 8..2152 px)"),
+    ],
+)
+def test_live_pen_disconnect_and_bounds_are_expected(methode, grund):
+    from remarkable_atlas_mcp import issue_reporter as ir
+
+    assert ir.is_expected(methode, grund)
+    assert not ir.is_expected("GuardedPenStream", "unerwartete Ausgabe statt Bereit-Marker")
