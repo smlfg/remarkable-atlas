@@ -12,11 +12,12 @@ description: Eskalierende Lesekette für reMarkable-Seiten — Bild zuerst, dann
 
 ## Lesekette (eskalierend)
 
-1. **`read_page`** — PNG zuerst ansehen; Summary-JSON nur als Strukturhilfe (`include_strokes=false` Default).
-2. **`list_ocr_engines`** — verfügbare lokale Engines prüfen.
-3. **`render_crop`** — Ausschnitt für ein Ziel (`element_id`, Zeilen-`index`, `query`, oder `rect`).
-4. **`ocr_target`** — eine Engine auf das Ziel.
-5. **`ocr_consensus`** — mehrere Engines, nur bei echtem Übereinstimmungstext vertrauen.
+1. **`read_page`** — PNG zuerst ansehen; Summary-JSON nur als Strukturhilfe (`include_strokes=false` Default). Vom Tablet: `device_page_path` setzen; bei frisch geschriebener Tinte optional **`wait_for_save_s`** und Felder `save_status` / `previous_sha256` (BP-01, MCP-R17) — nie „leer“ behaupten, wenn nur der Hash noch alt ist.
+2. **`find_notebook_pages`** — Notizbuch/Seiten auf dem Gerät finden (Voraussetzung für `device_page_path` in Lauf 2).
+3. **`list_ocr_engines`** — verfügbare lokale Engines prüfen.
+4. **`render_crop`** — Ausschnitt für ein Ziel (`element_id`, Zeilen-`index`, `query`, oder `rect`).
+5. **`ocr_target`** — eine Engine auf das Ziel.
+6. **`ocr_consensus`** — mehrere Engines, nur bei echtem Übereinstimmungstext vertrauen; niedrige `agreement` (z. B. 0,61) = **kein Konsens**.
 
 Zielangaben müssen zu `read_page`-IDs passen (siehe `SPEC.md` im Atlas-Worktree).
 
@@ -25,6 +26,14 @@ Zielangaben müssen zu `read_page`-IDs passen (siehe `SPEC.md` im Atlas-Worktree
 - **`text_confidence: null`** und **`uncertain: true`**: Text **nicht** als gesichert ausgeben; im Tutor nicht als Fehler „beweisen“.
 - `agreement` ≠ fachliche Richtigkeit — immer Bild + Kontext.
 - Corpus-Privacy: Seiten **15** und **19** nicht in öffentliche Artefakte übernehmen.
+
+## Live-Stift (BP-01, parallel zu read_page)
+
+Wenn Samuel **gerade** auf der offenen Seite schreibt und die `.rm` noch nachhängt:
+
+- `watch_pen_start` → `watch_pen_read` (während des Schreibens) → `watch_pen_stop`
+
+Details: `BEKANNTE-PROBLEME.md` im Worktree und ADR-010 unter `/Users/samuelfleig/Projects/01_WORK/Remarkable/CherryPicking/docs/adr/010-live-read-from-pen-stream.md`.
 
 ## Lokale Alternative (Pull)
 

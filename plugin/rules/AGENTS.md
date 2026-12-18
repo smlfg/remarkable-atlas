@@ -14,12 +14,20 @@ Gilt für jeden Agenten mit diesem Plugin. Ergänzt das Lernfreigabe-Gate im üb
 - Felder **`text_confidence: null`** und **`uncertain: true`** sind Pflicht-Hinweise: daraus **keine Fakten** oder Tutor-Urteile ableiten.
 - OCR eskalieren (`list_ocr_engines` → `render_crop` → `ocr_target` → `ocr_consensus`), nicht blind dem ersten Textstring vertrauen.
 
+### BP-01 / MCP-R17 — Tablet-Speichern verzögert (xochitl)
+
+- Wenn der **`.rm`-Hash unverändert** wirkt, aber Samuel gerade geschrieben hat oder das Tablet „done“ zeigt: **niemals** behaupten, es sei „nichts geschrieben“ oder die Seite „leer“.
+- Zuerst **Live-Stiftstrom**: `watch_pen_start` vor dem Beobachtungsfenster, während des Schreibens `watch_pen_read`, danach `watch_pen_stop` (siehe ADR-010 in `BEKANNTE-PROBLEME.md`).
+- Auf dem **Dateiweg**: `read_page` mit `device_page_path`, optional **`wait_for_save_s`**, Antwortfelder **`save_status`** / **`previous_sha256`** auswerten; ehrlich **„noch nicht gespeichert“** melden, bis die `.rm` den Strich trägt.
+- Persistierte **`.rm` auf dem Gerät** bleibt die Bestätigung; Stiftstrom ergänzt nur die Wartezeit — ersetzt Undo/Lasso nicht.
+
 ## 3. Sicheres Schreiben
 
 - Standard **`delivery="file"`** auf **Kopien** lokaler `.rm`-Dateien; **kein** Default `live_inject`.
 - Vor jedem echten Strich: **`annotate_page`** mit **`dry_run=True`** (Vorschau prüfen), dann `dry_run=False` auf Ausgabekopie.
 - Typisierter Text: MCP **`append_text`** (Adapter `pur`), ebenfalls `delivery="file"`.
 - Geräte-Upload nur getrennt über **`push_page_safe`**; Default **`dry_run=True`**. Original-Hash und Geräte-Tinte schützen; Live-Push nur nach expliziter Freigabe und erfolgreichem Dry-Run.
+- Mit **`REMARKABLE_ATLAS_DISABLE_PUSH=1`** keinen echten Push ausführen (BP-02: xochitl-Neustart wirft aus der offenen Seite); Dry-Run bleibt erlaubt.
 
 ## 4. Parallelität & Verbote
 

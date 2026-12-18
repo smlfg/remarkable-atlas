@@ -211,3 +211,41 @@ Damit ist der Server erstmals aktuell und der Stand eingefroren. Original-Hash v
 Ergebnis S6: **keine Veränderung gegenüber S5.** Ungetestet bleibt der `tutor`-Parameter.
 
 Status gegen S4, S5 und S6 gelten nur für die oben aufgeführten Aufrufe. Alle anderen Status stammen aus S3.
+
+## 7. Außen-Lauf 2 (18.12.2026, Tablet, Notizbuch „Branch“)
+
+**Stand:** Commit `1191267` (Entwicklungszweig `codex/basics-hardening` / Plugin-Doku-Worktree). Abnahme von außen über MCP; Bau und Nachlauf nach MCP-R15 getrennt.
+
+| Schritt | Tool / Aktion | Beobachtet |
+|---------|----------------|------------|
+| Erreichbarkeit | `health` | `usb`, ok |
+| Lesen vom Gerät | `read_page` mit `device_page_path` | Pfad ok; sichtbarer Handschrift-Inhalt u. a. „unterstreiche rot“ |
+| OCR | `ocr_consensus` | `agreement` ≈ 0,61, **kein Konsens** |
+| Unterstreichen (Kopie) | `annotate_page`, `fraction: 0.25` | Strich nur unter „unter“, nicht volle Wortbreite; `preview_png_path` außerhalb des erwarteten Lesebereichs (siehe BP-03) |
+| Push Dry-Run | `push_page_safe`, `dry_run=true` | Lesbares Ergebnis (R01): UTF-8-Fehler **nicht** mehr; Index-Hinweis **135** in einer Protokollzeile |
+| Push live | `push_page_safe`, `dry_run=false` | `device_sha == out_sha` nach Push; **xochitl-Neustart**, Nutzer aus offener Seite (BP-02) |
+| Runde C (Speicherverzögerung) | Tablet „done“ → `read_page` → Datei-Hash | „done“ **21:35:05**, Seite geholt **21:35:09**, `.rm` gespeichert **21:35:18**; Hash wirkte **scheinbar unverändert** trotz frischer Tinte (BP-01) |
+
+Protokoll der Baustein-Probleme: Repo-Root `BEKANNTE-PROBLEME.md` (BP-01 bis BP-03).
+
+**MCP-R17 · MUSS · Verzögertes Tablet-Speichern (BP-01)**
+
+Nach „done“ auf dem Tablet darf ein sofortiges `read_page` / Hash-Abgleich **nicht** als „nichts geschrieben“ interpretiert werden. Der MCP muss entweder auf persistiertes Speichern warten (`wait_for_save_s`, `save_status`, `previous_sha256`) oder den Live-Stiftstrom (`watch_pen_start` / `watch_pen_read` / `watch_pen_stop`) nutzen. Siehe ADR-010 und CherryPicking `pen.py`.
+
+Beleg: Lauf 2 Runde C (Zeiten oben); früher 10,1 s (`CherryPicking/docs/STATUS.md`); 24/33/79 s (`keepitsimple/archiv/REPORT-xochitl.md`, Archiv).
+
+Abnahme: Nach handschriftlichem Strich auf offener Geräteseite meldet ein frischer Außen-Agent innerhalb von 30 s korrekt „gespeichert“ oder „noch nicht gespeichert“ — nie „leer“, wenn Stiftstrom oder verzögertes `.rm` Tinte zeigt.
+
+## 8. Status-Zuordnung nach Lauf 2 (ergänzend, 18.12.2026)
+
+Regel: **Niemals „behoben“** schreiben, solange MCP-R15 (frischer Außen-Nachlauf) für den jeweiligen Stand offen ist.
+
+| Anforderung | Stand Lauf 2 | Ehrlicher Status |
+|-------------|--------------|------------------|
+| R01 `push_page_safe` Dry-Run | Commit `1191267`, Lauf 2 Dry-Run | **im Code umgesetzt / in Vorbereitung** — Dry-Run auf Tablet lesbar (kein UTF-8-Absturz wie S3–S6); **frischer Außen-Nachlauf offen (R15)** |
+| R09 Unterstreichung | Lauf 2 `fraction=0.25` | **im Code in Vorbereitung** (`underline_fix` / Metrics); **frischer Außen-Nachlauf offen (R15)** |
+| R12 Tablet-Anbindung | `device_page_path` in Lauf 2 | **teilweise umgesetzt** (`read_page` vom Gerät); `find_notebook_pages` **in Vorbereitung**; **frischer Außen-Nachlauf offen (R15)** |
+| R16 Serverstand sichtbar | Wave nach `1191267` | **im Code in Vorbereitung**; **frischer Außen-Nachlauf offen (R15)** |
+| R17 verzögertes Speichern | BP-01, Lauf 2 Runde C | **im Code in Vorbereitung** (`wait_for_save_s`, `watch_pen_*`); **frischer Außen-Nachlauf offen (R15)** |
+
+Alle übrigen Zeilen in Abschnitt 6 (Stände S1–S6 und Zuordnungstabelle) bleiben historisch gültig und werden **nicht** auf „behoben“ gesetzt.
