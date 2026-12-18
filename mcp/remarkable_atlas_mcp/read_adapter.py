@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from PIL import Image, ImageDraw
 
@@ -21,7 +21,7 @@ _OCR_ROOT = Path(
     "/Users/samuelfleig/Projects/01_WORK/Remarkable/MinimalreMarkableOCRPipeline"
 )
 _VISION_BIN = _OCR_ROOT / "ocr" / "vision_ocr"
-_FORMULA_TT_PY = _OCR_ROOT / ".venv_tt" / "bin" / "python"
+_FORMULA_TT_PY = _OCR_ROOT / ".venv_structure" / "bin" / "python"
 _OLLAMA_URL = "http://localhost:11434/api/generate"
 _GLM_MODEL = "glm-ocr:q8_0"
 _QWEN_MODEL = "qwen2.5vl:7b"
@@ -483,6 +483,7 @@ def _ocr_line(
 
 
 def _sync_region_text_fields(page: Any) -> None:
+    """Block- und Regionstext setzen. Ein zweiter Aufruf hängt `plain_text` nicht doppelt an."""
     for reg in page.regions:
         blocks = reg.blocks()
         for blk in blocks:
@@ -491,12 +492,148 @@ def _sync_region_text_fields(page: Any) -> None:
         payload = reg.payload
         if payload is None or not hasattr(payload, "plain_text"):
             continue
-        typed = (getattr(payload, "plain_text", None) or "") or (page.typed_text or "")
         hw = "\n".join(
-            ln.text for blk in blocks if blk.kind == "handwriting" for ln in blk.lines if ln.text
+            ln.text
+            for blk in blocks
+            if blk.kind == "handwriting"
+            for ln in blk.lines
+            if ln.text
         ).strip()
-        parts = [p for p in (typed.strip(), hw) if p]
+        current = (getattr(payload, "plain_text", None) or "").strip()
+        page_typed = (page.typed_text or "").strip()
+
+        def _contains_hw(value: str) -> bool:
+            if not hw or not value:
+                return False
+            return value == hw or value.endswith("\n" + hw)
+
+        def _without_hw(value: str) -> str:
+            if not hw or not value:
+                return value
+            if value == hw:
+                return ""
+            suffix = "\n" + hw
+            if value.endswith(suffix):
+                return value[: -len(suffix)].strip()
+            return value
+
+        if current and not _contains_hw(current):
+            base = current
+        elif page_typed and not _contains_hw(page_typed):
+            base = page_typed
+        else:
+            base = _without_hw(current) or _without_hw(page_typed)
+        if base == hw:
+            payload.plain_text = hw
+            continue
+        parts = [part for part in (base, hw) if part]
         payload.plain_text = "\n".join(parts)
+
+
+def _effective_ocr_mode(
+    ocr_mode: str,
+    strategies: list[str] | None,
+    backend_overrides: BackendOverrides | None,
+) -> str:
+    """Konsens nur ohne Strategie- und Override-Vorgabe, damit bestehende Mocks auf der Fast-Kette bleiben."""
+    if ocr_mode == "none":
+        return "none"
+    if ocr_mode == "fast":
+        return "fast"
+    if strategies is not None or backend_overrides is not None:
+        return "fast"
+    return "consensus"
+
+
+def _ocr_line_consensus(
+    png_bytes: bytes,
+    page: Any,
+    line: Any,
+    *,
+    min_agreement: float,
+    timeout_s: float,
+) -> tuple[list[Any], str, bool, float, str | None, str | None, list[dict[str, str]]]:
+    """Eine Zeile über die Konsens-Kette lesen. Stoppt, sobald zwei Engines übereinstimmen."""
+    from remarkable_atlas_mcp import ocr_consensus as oc
+    from remarkable_atlas_mcp import ocr_engines as oe
+
+    failed: list[dict[str, str]] = []
+    attempts: list[Any] = []
+    if not png_bytes:
+        return attempts, "", False, 0.0, None, None, failed
+
+    mode = "math" if _line_in_math_region(page, line) else "text"
+    chain = list(oc._default_chain(mode))
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as handle:
+        handle.write(png_bytes)
+        png_path = Path(handle.name)
+    try:
+        for engine in chain:
+            attempt = oe.run_single_ocr(
+                png_path,
+                engine,
+                mode=mode,
+                timeout_s=timeout_s,
+            )
+            attempts.append(attempt)
+            if attempt.error:
+                failed.append({"methode": engine, "grund": str(attempt.error)})
+            pair = oc._find_consensus_pair(attempts, min_agreement=min_agreement)
+            if pair is None:
+                continue
+            left, right, sim = pair
+            oc._mutual_agree(left, right)
+            winner = oc._pick_best_attempt([left, right])
+            confidence = max(
+                float(left.confidence or 0.0),
+                float(right.confidence or 0.0),
+                float(sim),
+            )
+            return (
+                attempts,
+                str(winner.text or ""),
+                True,
+                confidence,
+                str(winner.engine),
+                str(winner.source),
+                failed,
+            )
+    finally:
+        png_path.unlink(missing_ok=True)
+
+    viable = [item for item in attempts if str(item.text or "").strip() and not item.error]
+    if not viable:
+        return attempts, "", False, 0.0, None, None, failed
+    winner = oc._pick_best_attempt(viable)
+    return (
+        attempts,
+        str(winner.text or ""),
+        False,
+        float(winner.confidence or 0.0),
+        str(winner.engine),
+        str(winner.source),
+        failed,
+    )
+
+
+def _apply_text_provenance(
+    cm: Any,
+    line: Any,
+    *,
+    engine: str | None,
+    text: str,
+    confidence: float,
+    text_source: str | None,
+) -> None:
+    if text:
+        confidence = max(0.0, min(1.0, float(confidence)))
+    line.provenance = cm.Provenance(
+        source=line.provenance.source,
+        engine=engine or line.provenance.engine,
+        confidence=line.provenance.confidence,
+        text_source=text_source if text else None,
+        text_confidence=confidence if text else None,
+    )
 
 
 def enrich_page_text(
@@ -505,14 +642,69 @@ def enrich_page_text(
     strategies: list[str] | None = None,
     timeout_s: float = 30.0,
     backend_overrides: BackendOverrides | None = None,
+    include_strokes: bool = False,
+    ocr_mode: Literal["consensus", "fast", "none"] = "consensus",
+    min_agreement: float = 0.80,
 ) -> dict[str, Any]:
-    """OCR/VLM über alle Zeilen; befüllt Line.text + provenance.text_*."""
+    """OCR/VLM über alle Zeilen; befüllt Line.text, provenance.text_* und im Konsens ocr_attempts.
+
+    `include_strokes` bleibt hier wirkungslos auf dem lebenden Seitenobjekt (Striche
+    werden für die Ausschnitte gebraucht). Der kompakte Dump liegt in `read_page_from_rm`.
+    """
+    del include_strokes  # Dump-Schalter; siehe read_page_from_rm.
     cm = _load_canonical()
     page = ensure_page_lines(page)
-    chain = list(strategies or _DEFAULT_STRATEGIES)
+    effective = _effective_ocr_mode(ocr_mode, strategies, backend_overrides)
     all_failed: list[dict[str, str]] = []
-    used_methods: list[str] = []
 
+    if effective == "none":
+        _sync_region_text_fields(page)
+        page_text = "\n".join(ln.text for ln in page.all_lines() if ln.text).strip()
+        return {
+            "page": page,
+            "text": page_text,
+            "methode": "rmscene",
+            "fehlgeschlagen": all_failed,
+        }
+
+    if effective == "consensus":
+        used_methods: list[str] = []
+        for line in page.all_lines():
+            png_bytes = render_line_crop(page, line)
+            attempts, text, agreed, conf, engine, source, failed = _ocr_line_consensus(
+                png_bytes,
+                page,
+                line,
+                min_agreement=min_agreement,
+                timeout_s=timeout_s,
+            )
+            all_failed.extend(failed)
+            if engine:
+                used_methods.append(engine)
+            line.ocr_attempts = attempts
+            line.text = text
+            line.tokens = []
+            line.agreed = agreed
+            _apply_text_provenance(
+                cm,
+                line,
+                engine=engine,
+                text=text,
+                confidence=conf,
+                text_source=source,
+            )
+        _sync_region_text_fields(page)
+        page_text = "\n".join(ln.text for ln in page.all_lines() if ln.text).strip()
+        methode = used_methods[0] if used_methods else "ocr_consensus"
+        return {
+            "page": page,
+            "text": page_text,
+            "methode": methode,
+            "fehlgeschlagen": all_failed,
+        }
+
+    chain = list(strategies or _DEFAULT_STRATEGIES)
+    used_methods = []
     for line in page.all_lines():
         png_bytes = render_line_crop(page, line)
         text, conf, method, failed = _ocr_line(
@@ -530,12 +722,13 @@ def enrich_page_text(
         line.tokens = []
         line.agreed = bool(line.text)
         src = _text_source_for(method) if method else None
-        line.provenance = cm.Provenance(
-            source=line.provenance.source,
-            engine=method or line.provenance.engine,
-            confidence=line.provenance.confidence,
-            text_source=src if text else None,
-            text_confidence=conf if text else None,
+        _apply_text_provenance(
+            cm,
+            line,
+            engine=method or None,
+            text=text,
+            confidence=conf,
+            text_source=src,
         )
 
     _sync_region_text_fields(page)
@@ -560,6 +753,9 @@ def read_page_from_rm(
     strategies: list[str] | None = None,
     timeout_s: float = 30.0,
     backend_overrides: BackendOverrides | None = None,
+    include_strokes: bool = False,
+    ocr_mode: Literal["consensus", "fast", "none"] = "consensus",
+    min_agreement: float = 0.80,
 ) -> dict[str, Any]:
     """Einlesen, Zeilen sicherstellen, Text anreichern, optional Seiten-PNG."""
     cm = _load_canonical()
@@ -576,13 +772,16 @@ def read_page_from_rm(
         strategies=strategies,
         timeout_s=timeout_s,
         backend_overrides=backend_overrides,
+        include_strokes=include_strokes,
+        ocr_mode=ocr_mode,
+        min_agreement=min_agreement,
     )
     page = enriched["page"]
     if png_out_path is not None:
         render_page_png(page, png_out_path)
     return {
         "ergebnis": {
-            "page": page.model_dump(),
+            "page": page.compact_dump(include_strokes=include_strokes),
             "text": enriched["text"],
             "png_path": page.png_path,
         },
