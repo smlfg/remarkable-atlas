@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -94,13 +95,40 @@ def push_page_safe_impl(
                 "dry_run": True,
                 "base_bytes": len(base_bytes),
                 "out_bytes": len(out_bytes),
-                "tail_bytes": tail_bytes,
+                "tail_bytes": len(tail_bytes),
+                "tail_sha": digest(tail_bytes),
                 "base_sha": base_sha,
                 "out_sha": out_sha,
                 "device_page_path": device_page_path,
                 "backup_path": resolved_backup,
             },
             "methode": "budget.delta.dry_run",
+            "fehlgeschlagen": fehlgeschlagen,
+        }
+
+    push_lock = os.environ.get("REMARKABLE_ATLAS_DISABLE_PUSH", "").strip().lower()
+    if push_lock in {"1", "true", "yes"}:
+        fehlgeschlagen.append(
+            {
+                "methode": "schreibsperre",
+                "grund": (
+                    "Schreibsperre aktiv (REMARKABLE_ATLAS_DISABLE_PUSH=1): "
+                    "Live-Push deaktiviert, bis Schreiben ohne xochitl-Neustart läuft."
+                ),
+            },
+        )
+        return {
+            "ergebnis": {
+                "dry_run": False,
+                "rejected": True,
+                "device_page_path": device_page_path,
+                "base_bytes": len(base_bytes),
+                "out_bytes": len(out_bytes),
+                "tail_bytes": len(tail_bytes),
+                "base_sha": base_sha,
+                "out_sha": out_sha,
+            },
+            "methode": "push_disabled",
             "fehlgeschlagen": fehlgeschlagen,
         }
 
