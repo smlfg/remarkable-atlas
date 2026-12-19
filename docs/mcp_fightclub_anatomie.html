@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ich bin Jacks MCP — Anatomie der Modularität</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .node-dim {
+      opacity: 0.35;
+      filter: grayscale(0.25);
+    }
+    .node-active {
+      transform: translateY(-1px) scale(1.015);
+      box-shadow: 0 0 0 2px var(--active-accent, var(--primary));
+    }
+    .organ-card, .chip-btn, .foundation-btn, .scenario-btn {
+      transition: opacity 160ms ease, transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
+    }
+    .crumb-arrow {
+      color: var(--muted-foreground);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-w-0">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5 min-w-0">
+
+    <!-- Hero & Scenario Bar -->
+    <header class="space-y-4 border-b border-[var(--border)] pb-5">
+      <div class="flex flex-col gap-2">
+        <div class="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[var(--muted-foreground)]">
+          <span class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          remarkable-atlas-mcp · Agent-Perspektive · realer AST-Graph
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--foreground)]">
+          Ich bin Jacks MCP — Anatomie der Modularität
+        </h1>
+        <p class="text-sm sm:text-base text-[var(--muted-foreground)] max-w-3xl">
+          Von außen sieht der Agent nur flache Tool-Namen. Innen steckt ein verschachtelter Organismus aus
+          <strong class="text-[var(--foreground)]">6 Organ-Gruppen</strong>, geteilten Wächter-Zellen, einem
+          einzigen Blutkreislauf (<code class="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--code-foreground)]">transport.py</code>)
+          und einem eingefrorenen Skelett (<code class="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--code-foreground)]">canonical_model.py</code>).
+        </p>
+      </div>
+
+      <!-- Scenario Presets -->
+      <div class="flex flex-wrap gap-2" id="scenario-bar" role="group" aria-label="Szenarien"></div>
+    </header>
+
+    <!-- Dynamic Fight-Club Inspector Panel -->
+    <section
+      id="inspector"
+      class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4 shadow-sm"
+      style="--active-accent: var(--primary);"
+    >
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="insp-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
+              Übersicht
+            </span>
+            <span id="insp-meta" class="text-xs font-mono text-[var(--muted-foreground)]">
+              Klicke ein Organ, Tool, Modul oder Szenario
+            </span>
+          </div>
+          <h2 id="insp-title" class="text-lg sm:text-xl font-bold text-[var(--foreground)]">
+            Alle 6 Organe im Zusammenspiel
+          </h2>
+        </div>
+        <button
+          id="reset-btn"
+          type="button"
+          class="hidden px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer"
+        >
+          Zurücksetzen
+        </button>
+      </div>
+
+      <!-- First-person Fight-Club Quote -->
+      <blockquote
+        id="insp-quote"
+        class="text-sm sm:text-base italic leading-relaxed border-l-4 pl-4 py-1 text-[var(--foreground)]"
+        style="border-color: var(--primary);"
+      >
+        „Ich bin Jacks kompletter Werkzeugkasten. Für das Gehirn oben bin ich nur eine flache Liste aus Tool-Aufrufen.
+        Doch sobald er <code class="not-italic font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)]">draw_live_evdev</code>
+        sagt, ruft mein Reflexbogen erst meine Schreibhand auf, meine Schreibhand fragt drei Wächter-Zellen, und erst ganz
+        unten schickt mein Blutkreislauf den Puls ans Kabel.“
+      </blockquote>
+
+      <!-- Call-Stack Breadcrumb -->
+      <div class="space-y-2">
+        <div class="text-xs font-mono uppercase tracking-wider text-[var(--muted-foreground)]">
+          Call-Stack / Verschachtelung (von außen nach innen)
+        </div>
+        <div id="insp-stack" class="flex flex-wrap items-center gap-2 text-xs"></div>
+      </div>
+
+      <!-- Architectural Why -->
+      <div class="pt-3 border-t border-[var(--card-border)] flex flex-col sm:flex-row sm:items-start gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] shrink-0 sm:pt-0.5">
+          Warum diese Kapselung?
+        </span>
+        <p id="insp-why" class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+          Keine Logik wird doppelt gebaut: Ein einziger Transport spricht SSH, ein eingefrorenes Datenmodell beschreibt
+          Seiten und Koordinaten, und alle Schreibpfade laufen zwangsweise durch dieselben Sicherheits-Gates.
+        </p>
+      </div>
+    </section>
+
+    <!-- 4-Layer Anatomy Board -->
+    <main class="space-y-4">
+
+      <!-- EBENE 1: Gehirn -->
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2" data-layer="1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded font-mono text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Ebene 1</span>
+            <h3 class="text-sm font-bold text-[var(--foreground)]">Gehirn — Agent / Harness (Claude · Hermes · Antigravity)</h3>
+          </div>
+          <span class="text-xs text-[var(--muted-foreground)]">Sieht nur flache Tool-Signaturen (JSON-Schema) — kennt die Verschachtelung nicht</span>
+        </div>
+        <button
+          id="layer-agent"
+          type="button"
+          class="foundation-btn w-full text-left px-3.5 py-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+        >
+          <span class="text-xs sm:text-sm font-medium text-[var(--foreground)]">
+            🧠 Agent entscheidet: <em>„Welches Tool löst meinen nächsten Schritt?“</em>
+          </span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">
+            JSON-RPC über stdio → <code class="text-[var(--code-foreground)]">server.py</code>
+          </span>
+        </button>
+      </section>
+
+      <!-- Connector -->
+      <div class="flex justify-center">
+        <span class="text-xs font-mono text-[var(--muted-foreground)] px-3 py-1 rounded-full bg-[var(--card)] border border-[var(--border)]">
+          ↓ MCP-Tool-Dispatch (flach rein, verschachtelt verarbeitet)
+        </span>
+      </div>
+
+      <!-- EBENE 2: Rückenmark (6 Organe) -->
+      <section class="space-y-3" data-layer="2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded font-mono text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Ebene 2</span>
+            <h3 class="text-sm font-bold text-[var(--foreground)]">Rückenmark — <code class="font-mono text-xs text-[var(--code-foreground)]">server.py</code> · 6 Organ-Gruppen</h3>
+          </div>
+          <span class="text-xs text-[var(--muted-foreground)]">Jedes Organ bündelt thematisch verwandte MCP-Tools</span>
+        </div>
+        <div id="organs-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 min-w-0"></div>
+      </section>
+
+      <!-- Connector -->
+      <div class="flex justify-center">
+        <span class="text-xs font-mono text-[var(--muted-foreground)] px-3 py-1 rounded-full bg-[var(--card)] border border-[var(--border)]">
+          ↓ interne Funktions- &amp; Adapter-Aufrufe (wiederverwendbar, ohne MCP-Overhead)
+        </span>
+      </div>
+
+      <!-- EBENE 3: Adapter & Wächter-Zellen -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-3.5 min-w-0" data-layer="3">
+        <!-- Organ-Adapter (2/3 width on desktop) -->
+        <div class="lg:col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded font-mono text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Ebene 3a</span>
+              <h3 class="text-sm font-bold text-[var(--foreground)]">Organ-Adapter (Spezialisten-Module)</h3>
+            </div>
+            <span class="text-xs text-[var(--muted-foreground)]">Jeder Adapter kennt nur seine Fachaufgabe</span>
+          </div>
+          <div id="adapters-grid" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Geteilte Wächter & Geometrie (1/3 width on desktop) -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded font-mono text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Ebene 3b</span>
+              <h3 class="text-sm font-bold text-[var(--foreground)]">Wächter &amp; Geometrie</h3>
+            </div>
+            <span class="text-xs text-[var(--muted-foreground)]">Querschnitt</span>
+          </div>
+          <div id="gates-grid" class="flex flex-wrap gap-2"></div>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed pt-1 border-t border-[var(--card-border)]">
+            Diese 4 Module gehören keinem einzelnen Organ — sie bewachen und vermessen alle Lese- und Schreibpfade gemeinsam.
+          </p>
+        </div>
+      </section>
+
+      <!-- Connector -->
+      <div class="flex justify-center">
+        <span class="text-xs font-mono text-[var(--muted-foreground)] px-3 py-1 rounded-full bg-[var(--card)] border border-[var(--border)]">
+          ↓ gemeinsamer Boden (Single Source of Truth)
+        </span>
+      </div>
+
+      <!-- EBENE 4: Fundament -->
+      <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3" data-layer="4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded font-mono text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">Ebene 4</span>
+            <h3 class="text-sm font-bold text-[var(--foreground)]">Geteiltes Fundament — unter allen Organen</h3>
+          </div>
+          <span class="text-xs text-[var(--muted-foreground)]">Nur hier wird SSH gesprochen bzw. das Seitenmodell definiert</span>
+        </div>
+        <div id="foundation-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0"></div>
+      </section>
+
+    </main>
+
+    <!-- Legend Footer -->
+    <footer class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--card-border)] text-xs text-[var(--muted-foreground)]">
+      <div class="flex flex-wrap items-center gap-4">
+        <span class="inline-flex items-center gap-1.5">
+          <span class="px-1.5 py-0.5 rounded font-mono bg-[var(--card)] border border-[var(--border)]">working tree</span>
+          im Produkt-Repo noch uncommittet
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="px-1.5 py-0.5 rounded font-mono line-through bg-[var(--card)] border border-[var(--border)]">remove_tool</span>
+          beim Start ausgeblendet
+        </span>
+      </div>
+      <div class="font-mono">
+        Quelle: remarkable_atlas_mcp (AST-geprüft)
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const ORGANS = [
+        {
+          id: "herz",
+          emoji: "🫀",
+          name: "Puls & Kreislauf",
+          subtitle: "Verbindung & Auffinden",
+          nickname: "Jacks Herzschlag",
+          colorVar: "--chart-1",
+          quote:
+            "„Ich bin Jacks Herzschlag. Bevor irgendein anderes Organ das Tablet anfasst, prüfe ich über USB → WLAN → Tailscale, ob überhaupt Blut fließt. Melde ich reachable: false, bleibt der ganze Körper still.“",
+          why:
+            "Nur transport.py spricht SSH. Fällt ein Transport aus, erben alle Organe dieselbe ehrliche Fehlerliste ohne stillen Fallback.",
+          tools: ["health", "find_notebook_pages", "tailscale_status", "tailscale_manage"],
+          adapters: ["device_adapter", "tailscale_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py (Puls-Tools)" },
+            { layer: "3", label: "device_adapter / tailscale_adapter" },
+            { layer: "4", label: "transport.py (usb → wlan → tailscale)" }
+          ]
+        },
+        {
+          id: "augen",
+          emoji: "👁️",
+          name: "Augen & Sehnerv",
+          subtitle: "Lesen & OCR-Eskalation",
+          nickname: "Jacks Netzhaut",
+          colorVar: "--chart-2",
+          quote:
+            "„Ich bin Jacks Netzhaut. Erst liefere ich dem Agenten das echte PNG. Wenn meine Schrift unsicher ist (uncertain: true), zoome ich mit der Lupe heran und hole mehrere OCR-Ärzte ins Konsil.“",
+          why:
+            "Stufenweise Eskalation statt Monolith — billiger Fast-Read zuerst, dann gezielter Crop, dann Multi-Engine-Konsens auf denselben Geometrie-Bausteinen.",
+          tools: ["read_page", "render_crop", "list_ocr_engines", "ocr_target", "ocr_consensus"],
+          adapters: ["device_adapter", "read_adapter", "render_crop", "ocr_engines", "ocr_coherence", "ocr_consensus", "tutor_adapter"],
+          gates: ["target_resolve", "stroke_geometry"],
+          foundation: ["transport", "canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py + Read-Cache" },
+            { layer: "3", label: "device_adapter + read_adapter + ocr_*" },
+            { layer: "3b", label: "target_resolve, stroke_geometry" },
+            { layer: "4", label: "transport.py + canonical_model.py" }
+          ]
+        },
+        {
+          id: "nerven",
+          emoji: "🖐️",
+          name: "Fingerspitzen",
+          subtitle: "Live-Stiftstrom (BP-01/R17)",
+          nickname: "Jacks Tastsinn",
+          colorVar: "--chart-3",
+          quote:
+            "„Ich bin Jacks Tastsinn. Ich spüre jeden Stiftstrich live über das Kabel, noch bevor xochitl die .rm-Datei gespeichert hat — so behauptet das Gehirn nie voreilig, die Seite sei leer.“",
+          why:
+            "Komplett entkoppelt von OCR und Datei-Rendering — beobachtet nur den Live-Event-Strom gegen das Speicher-Delay (BP-01/R17).",
+          tools: ["watch_pen_start", "watch_pen_read", "watch_pen_stop"],
+          adapters: ["pen_watch_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py (watch_pen_*)" },
+            { layer: "3", label: "pen_watch_adapter.py" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        {
+          id: "hand",
+          emoji: "✍️",
+          name: "Geschiente Schreibhand",
+          subtitle: "Datei-Kopie & Sicherheits-Gates",
+          nickname: "Jacks Schreibhand",
+          colorVar: "--chart-4",
+          quote:
+            "„Ich bin Jacks Schreibhand in einer Schutzschiene (dry_run=True, nur Kopie). Ich ziele erst exakt auf eine Zeile, plane Striche und lasse meine Wächter-Zellen prüfen, dass kein einziger alter Strich verloren ging.“",
+          why:
+            "write_text baut auf text_adapter auf, und alle Schreib-Tools teilen dieselben 3 Sicherheits-Gates (delivery_policy, target_resolve, digest_gate) — kein Bypass möglich.",
+          tools: ["annotate_page", "append_text", "write_text"],
+          adapters: ["read_adapter", "underline_fix", "circle_adapter", "text_adapter", "write_text"],
+          gates: ["delivery_policy", "target_resolve", "digest_gate"],
+          foundation: ["canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py (annotate_page_impl / text)" },
+            { layer: "3", label: "underline_fix / circle_adapter / write_text → text_adapter" },
+            { layer: "3b", label: "delivery_policy, target_resolve, digest_gate" },
+            { layer: "4", label: "canonical_model.py" }
+          ]
+        },
+        {
+          id: "reflex",
+          emoji: "⚡",
+          name: "Reflexbogen",
+          subtitle: "Live-Injektion & entfernter Push",
+          nickname: "Jacks Adrenalinstoß",
+          colorVar: "--chart-5",
+          quote:
+            "„Ich bin Jacks Adrenalinstoß. Ich schreibe ohne Neustart live aufs Tablet — aber erst, nachdem ich intern die ganze Schreibhand (annotate_page_impl) zum Planen aufgerufen habe. Mein gefährlicher Zwilling push_page_safe wurde beim Start per remove_tool entfernt.“",
+          why:
+            "Paradebeispiel für Verschachtelung: draw_live_evdev dupliziert keine Geometrie, sondern ruft intern annotate_page_impl auf und schickt nur die geplanten Striche durch live_inject_adapter → transport.",
+          tools: ["draw_live_evdev", "push_page_safe"],
+          adapters: ["read_adapter", "underline_fix", "circle_adapter", "live_inject_adapter", "push_adapter"],
+          gates: ["delivery_policy", "target_resolve", "digest_gate"],
+          foundation: ["transport", "canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "draw_live_evdev_impl → annotate_page_impl" },
+            { layer: "3", label: "underline_fix / circle_adapter → live_inject_adapter" },
+            { layer: "3b", label: "delivery_policy, target_resolve, digest_gate" },
+            { layer: "4", label: "canonical_model.py + transport.py" }
+          ]
+        },
+        {
+          id: "schmerz",
+          emoji: "🚨",
+          name: "Schmerzreflex",
+          subtitle: "Issue-Melder",
+          nickname: "Jacks Schmerzgedächtnis",
+          colorVar: "--chart-6",
+          quote:
+            "„Ich bin Jacks Schmerzgedächtnis. Sagt Samuel ‚Issue‘, greife ich mir sofort die zuletzt gelesene Seite aus dem Rückenmark-Cache, hänge das PNG dran und melde den Fall reproduzierbar.“",
+          why:
+            "Nutzt den bestehenden Seiten-Cache von read_page und device_adapter wieder, statt einen zweiten Download-Pfad zu bauen.",
+          tools: ["report_issue"],
+          adapters: ["device_adapter", "issue_reporter"],
+          gates: [],
+          foundation: ["transport", "canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py + Read-Cache" },
+            { layer: "3", label: "device_adapter + issue_reporter" },
+            { layer: "4", label: "transport.py + canonical_model.py" }
+          ]
+        }
+      ];
+
+      const TOOLS = {
+        health: {
+          organ: "herz",
+          status: "active",
+          title: "health()",
+          quote: "„Ich bin Jacks Puls-Oximeter. Ich teste usb → wlan → tailscale und sage ehrlich, ob das Tablet antwortet — kein stiller Fallback.“",
+          why: "Minimaler Call-Stack bis direkt in transport.py. Jedes andere Organ verlässt sich darauf, dass health() zuerst lief.",
+          adapters: [],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: health" },
+            { layer: "4", label: "transport.check_health (usb → wlan → tailscale)" }
+          ]
+        },
+        find_notebook_pages: {
+          organ: "herz",
+          status: "active",
+          title: "find_notebook_pages()",
+          quote: "„Ich bin Jacks Adressbuch. Ich übersetze einen Notizbuchnamen per SSH in eindeutige Seiten-UUIDs — und verweigere Mehrdeutigkeit.“",
+          why: "Kapselt die Xochitl-Ordnerstruktur in device_adapter.py, damit weder Agent noch andere Tools Dateipfade raten müssen.",
+          adapters: ["device_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: find_notebook_pages" },
+            { layer: "3", label: "device_adapter.find_notebook_pages_impl" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        tailscale_status: {
+          organ: "herz",
+          status: "wip",
+          title: "tailscale_status()",
+          quote: "„Ich bin Jacks Fernleitung-Wächter. Ich schaue nach, ob das Tablet auch außerhalb des USB-Kabels über Tailscale atmet.“",
+          why: "Trennung von Statusabfrage und Transport-Auswahl — liegt im aktuellen Working Tree (noch nicht auf main).",
+          adapters: ["tailscale_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: tailscale_status" },
+            { layer: "3", label: "tailscale_adapter.tailscale_status_impl" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        tailscale_manage: {
+          organ: "herz",
+          status: "wip",
+          title: "tailscale_manage()",
+          quote: "„Ich bin Jacks Fernleitung-Schalter. Nur auf ausdrücklichen Befehl fasse ich die Tailscale-Verbindung an.“",
+          why: "Isoliert aktive Netzwerksteuerung vom rein lesenden Status-Check — ebenfalls im Working Tree.",
+          adapters: ["tailscale_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: tailscale_manage" },
+            { layer: "3", label: "tailscale_adapter.tailscale_manage_impl" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        read_page: {
+          organ: "augen",
+          status: "active",
+          title: "read_page()",
+          quote: "„Ich bin Jacks Sehnerv. Ich hole die .rm-Seite, rendere das echte PNG, cache den Zustand im Rückenmark und flagge alles ehrlich mit uncertain und text_confidence: null.“",
+          why: "Bündelt Holen, Rendern, OCR-Einstieg und Cache in einem sauberen Aufruf — spart Tokens durch Summary ≤ 30 KB und füttert report_issue über den Cache.",
+          adapters: ["device_adapter", "read_adapter", "ocr_engines", "ocr_coherence", "ocr_consensus", "tutor_adapter"],
+          gates: ["stroke_geometry"],
+          foundation: ["transport", "canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: read_page (+ Read-Cache)" },
+            { layer: "3", label: "device_adapter → read_adapter → ocr_* / tutor_adapter" },
+            { layer: "3b", label: "stroke_geometry" },
+            { layer: "4", label: "transport.py + canonical_model.py" }
+          ]
+        },
+        render_crop: {
+          organ: "augen",
+          status: "active",
+          title: "render_crop()",
+          quote: "„Ich bin Jacks Lupe. Wenn eine Zeile zu klein wirkt, schneide ich exakt dieses Element aus der Seite heraus.“",
+          why: "Teilt target_resolve und read_adapter mit dem Schreibpfad — kein doppelter Koordinaten-Code.",
+          adapters: ["render_crop", "read_adapter"],
+          gates: ["target_resolve"],
+          foundation: ["canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: render_crop" },
+            { layer: "3", label: "render_crop.py → read_adapter" },
+            { layer: "3b", label: "target_resolve" },
+            { layer: "4", label: "canonical_model.py" }
+          ]
+        },
+        list_ocr_engines: {
+          organ: "augen",
+          status: "active",
+          title: "list_ocr_engines()",
+          quote: "„Ich bin Jacks Facharzt-Liste. Ich zeige ehrlich, welche OCR-Engines auf diesem Mac gerade wirklich installiert und bereit sind.“",
+          why: "Leichtgewichtiger Read-Only-Check direkt in ocr_engines.py ohne SSH oder Rendering.",
+          adapters: ["ocr_engines"],
+          gates: [],
+          foundation: [],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: list_ocr_engines" },
+            { layer: "3", label: "ocr_engines.list_ocr_engines_impl" }
+          ]
+        },
+        ocr_target: {
+          organ: "augen",
+          status: "active",
+          title: "ocr_target()",
+          quote: "„Ich bin Jacks gezielter Blick. Statt die ganze Seite neu zu raten, schicke ich eine gewählte OCR-Engine genau auf eine Zielregion.“",
+          why: "Wiederverwendung von read_adapter, target_resolve und stroke_geometry auf demselben canonical_model.",
+          adapters: ["ocr_engines", "read_adapter"],
+          gates: ["target_resolve", "stroke_geometry"],
+          foundation: ["canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: ocr_target" },
+            { layer: "3", label: "ocr_engines.ocr_target_impl → read_adapter" },
+            { layer: "3b", label: "target_resolve, stroke_geometry" },
+            { layer: "4", label: "canonical_model.py" }
+          ]
+        },
+        ocr_consensus: {
+          organ: "augen",
+          status: "active",
+          title: "ocr_consensus()",
+          quote: "„Ich bin Jacks Ärztekonsil. Ich frage mehrere OCR-Engines unabhängig und prüfe per ocr_coherence, ob sie sich überhaupt einig sind.“",
+          why: "Eskalation ohne Seiteneffekte: Baut sauber auf ocr_engines und ocr_coherence auf und liefert Zweifel offen zurück.",
+          adapters: ["ocr_consensus", "ocr_engines", "ocr_coherence", "read_adapter"],
+          gates: ["target_resolve", "stroke_geometry"],
+          foundation: ["canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: ocr_consensus" },
+            { layer: "3", label: "ocr_consensus → ocr_engines + ocr_coherence + read_adapter" },
+            { layer: "3b", label: "target_resolve, stroke_geometry" },
+            { layer: "4", label: "canonical_model.py" }
+          ]
+        },
+        watch_pen_start: {
+          organ: "nerven",
+          status: "active",
+          title: "watch_pen_start()",
+          quote: "„Ich bin Jacks offene Handfläche. Ab jetzt lausche ich live auf den Stiftstrom, bevor xochitl irgendetwas speichert.“",
+          why: "Öffnet ein dediziertes Beobachtungsfenster über pen_watch_adapter → transport ohne OCR-Abhängigkeit.",
+          adapters: ["pen_watch_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: watch_pen_start" },
+            { layer: "3", label: "pen_watch_adapter.watch_pen_start_impl" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        watch_pen_read: {
+          organ: "nerven",
+          status: "active",
+          title: "watch_pen_read()",
+          quote: "„Ich bin Jacks Nervenimpuls. Ich melde die neuesten Stift-Events aus dem laufenden Strom.“",
+          why: "Rein lesend aus dem laufenden Watcher-Prozess — verhindert das falsche Urteil ‚Seite leer‘ (BP-01/R17).",
+          adapters: ["pen_watch_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: watch_pen_read" },
+            { layer: "3", label: "pen_watch_adapter.watch_pen_read_impl" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        watch_pen_stop: {
+          organ: "nerven",
+          status: "active",
+          title: "watch_pen_stop()",
+          quote: "„Ich bin Jacks Loslassen. Ich schließe das Beobachtungsfenster sauber und gebe die Leitung frei.“",
+          why: "Sauberes Ressourcen-Lifecycle-Ende im selben Adapter-Modul wie start/read.",
+          adapters: ["pen_watch_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: watch_pen_stop" },
+            { layer: "3", label: "pen_watch_adapter.watch_pen_stop_impl" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        annotate_page: {
+          organ: "hand",
+          status: "active",
+          title: "annotate_page()",
+          quote: "„Ich bin Jacks Rotstift in einer Schutzschiene. Standard ist dry_run=True auf einer lokalen Kopie. Erst fragen mich drei Wächter, dann erst zeichne ich Unterstreichung, Haken, Kreis oder Durchstreichung.“",
+          why: "Die zentrale Planungs-Logik (annotate_page_impl) ist so gekapselt, dass sogar draw_live_evdev sie direkt wiederverwenden kann.",
+          adapters: ["read_adapter", "underline_fix", "circle_adapter"],
+          gates: ["delivery_policy", "target_resolve", "digest_gate"],
+          foundation: ["canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: annotate_page_impl" },
+            { layer: "3", label: "read_adapter + underline_fix / circle_adapter + _append_strokes_safe" },
+            { layer: "3b", label: "delivery_policy, target_resolve, digest_gate" },
+            { layer: "4", label: "canonical_model.py" }
+          ]
+        },
+        append_text: {
+          organ: "hand",
+          status: "active",
+          title: "append_text()",
+          quote: "„Ich bin Jacks ruhige Druckschrift. Ich hänge Text byte-erhaltend über pur an eine Kopie an — niemals doppelt, niemals direkt aufs Gerät.“",
+          why: "Teilt exakt dieselben Sicherheits-Gates (delivery_policy, digest_gate, target_resolve) wie annotate_page.",
+          adapters: ["text_adapter", "read_adapter"],
+          gates: ["delivery_policy", "target_resolve", "digest_gate"],
+          foundation: ["canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: append_text" },
+            { layer: "3", label: "text_adapter → read_adapter" },
+            { layer: "3b", label: "delivery_policy, target_resolve, digest_gate" },
+            { layer: "4", label: "canonical_model.py" }
+          ]
+        },
+        write_text: {
+          organ: "hand",
+          status: "active",
+          title: "write_text()",
+          quote: "„Ich bin Jacks saubere Handschrift auf der Zeile. Ich nutze intern text_adapter, target_resolve und read_adapter — mein Vorgänger baut das Fundament, ich setze nur den Text.“",
+          why: "Saubere Schichtung innerhalb von Ebene 3: write_text.py ruft text_adapter.py auf, statt Dateischutz und Textlogik zu kopieren.",
+          adapters: ["write_text", "text_adapter", "read_adapter"],
+          gates: ["delivery_policy", "target_resolve", "digest_gate"],
+          foundation: ["canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: write_text" },
+            { layer: "3", label: "write_text.py → text_adapter.py → read_adapter" },
+            { layer: "3b", label: "delivery_policy, target_resolve, digest_gate" },
+            { layer: "4", label: "canonical_model.py" }
+          ]
+        },
+        draw_live_evdev: {
+          organ: "reflex",
+          status: "active",
+          title: "draw_live_evdev()",
+          quote: "„Ich bin Jacks Reflexbogen. Ohne xochitl-Neustart injiziere ich Striche live — aber nur, nachdem ich intern die ganze Schreibhand (annotate_page_impl) die Geometrie planen und durch alle Gates schicken ließ.“",
+          why: "Das stärkste Beispiel für interne Verschachtelung im gesamten Repo: Tool A ruft intern die _impl von Tool B auf und leitet erst das geprüfte Ergebnis an live_inject_adapter → transport weiter.",
+          adapters: ["read_adapter", "underline_fix", "circle_adapter", "live_inject_adapter"],
+          gates: ["delivery_policy", "target_resolve", "digest_gate"],
+          foundation: ["canonical_model", "transport"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: draw_live_evdev_impl" },
+            { layer: "2b", label: "↳ ruft intern annotate_page_impl()" },
+            { layer: "3", label: "underline_fix / circle_adapter → live_inject_adapter" },
+            { layer: "3b", label: "delivery_policy, target_resolve, digest_gate" },
+            { layer: "4", label: "canonical_model.py + transport.py" }
+          ]
+        },
+        push_page_safe: {
+          organ: "reflex",
+          status: "removed",
+          title: "push_page_safe() — entfernt via remove_tool",
+          quote: "„Ich bin Jacks eingesperrter Zwilling. Im Code existiere ich noch (push_adapter.py), doch beim Start schneidet remove_tool('push_page_safe') meine Verbindung zum Agenten ab — kein xochitl-Neustart aus Versehen.“",
+          why: "Trennung von Modul-Existenz und Harness-Freigabe: Claude und Hermes entfernen das Tool explizit im Startbefehl (BP-02).",
+          adapters: ["push_adapter"],
+          gates: [],
+          foundation: ["transport"],
+          stack: [
+            { layer: "1", label: "Agent (blockiert: remove_tool)" },
+            { layer: "2", label: "server.py: push_page_safe" },
+            { layer: "3", label: "push_adapter.py" },
+            { layer: "4", label: "transport.py" }
+          ]
+        },
+        report_issue: {
+          organ: "schmerz",
+          status: "wip",
+          title: "report_issue()",
+          quote: "„Ich bin Jacks Schmerzreflex. Sagt Samuel ‚Issue‘, nehme ich seine Worte, den Chat-Auszug und das Bild der zuletzt gelesenen Seite aus dem Cache und reiche den Fall sauber ein.“",
+          why: "Wiederverwendung von Read-Cache und device_adapter — kein eigener Download-Stack. Im Working Tree vorhanden, aber noch nicht im committeten main.",
+          adapters: ["device_adapter", "issue_reporter"],
+          gates: [],
+          foundation: ["transport", "canonical_model"],
+          stack: [
+            { layer: "1", label: "Agent" },
+            { layer: "2", label: "server.py: report_issue (+ Read-Cache)" },
+            { layer: "3", label: "device_adapter + issue_reporter.submit_report" },
+            { layer: "4", label: "transport.py + canonical_model.py" }
+          ]
+        }
+      };
+
+      const ADAPTERS = {
+        device_adapter: {
+          label: "device_adapter.py",
+          desc: "Löst Notizbuchnamen auf und lädt Seiten-Dateien über transport.py.",
+          organs: ["herz", "augen", "schmerz"],
+          gates: [],
+          foundation: ["transport"]
+        },
+        tailscale_adapter: {
+          label: "tailscale_adapter.py",
+          desc: "Prüft und verwaltet den Tailscale-Fernzugriff über transport.py.",
+          organs: ["herz"],
+          gates: [],
+          foundation: ["transport"]
+        },
+        read_adapter: {
+          label: "read_adapter.py",
+          desc: "Zentraler Übersetzer: .rm → Seitenmodell, Zeilenstruktur, PNG-Render.",
+          organs: ["augen", "hand", "reflex"],
+          gates: ["stroke_geometry"],
+          foundation: ["transport", "canonical_model"]
+        },
+        render_crop: {
+          label: "render_crop.py",
+          desc: "Schneidet gezielte Bildausschnitte (Lupe) aus der Seite.",
+          organs: ["augen"],
+          gates: ["target_resolve"],
+          foundation: ["canonical_model"]
+        },
+        ocr_engines: {
+          label: "ocr_engines.py",
+          desc: "Verwaltet verfügbare OCR-Engines und liest einzelne Zielregionen.",
+          organs: ["augen"],
+          gates: ["target_resolve", "stroke_geometry"],
+          foundation: ["canonical_model"]
+        },
+        ocr_coherence: {
+          label: "ocr_coherence.py",
+          desc: "Bewertet, ob mehrere OCR-Antworten fachlich/textlich zusammenpassen.",
+          organs: ["augen"],
+          gates: [],
+          foundation: []
+        },
+        ocr_consensus: {
+          label: "ocr_consensus.py",
+          desc: "Orchestriert mehrere OCR-Engines zum ehrlichen Konsil.",
+          organs: ["augen"],
+          gates: ["target_resolve", "stroke_geometry"],
+          foundation: ["canonical_model"]
+        },
+        tutor_adapter: {
+          label: "tutor_adapter.py",
+          desc: "Optionaler Dry-Run-Tutor-Hook aus read_adapter.",
+          organs: ["augen"],
+          gates: [],
+          foundation: ["canonical_model"]
+        },
+        pen_watch_adapter: {
+          label: "pen_watch_adapter.py",
+          desc: "Liest den Live-Stiftstrom (evdev) über transport.py gegen BP-01/R17.",
+          organs: ["nerven"],
+          gates: [],
+          foundation: ["transport"]
+        },
+        underline_fix: {
+          label: "underline_fix.py",
+          desc: "Plant Unterstreichung, Haken, Checkbox-Haken und Durchstreichung.",
+          organs: ["hand", "reflex"],
+          gates: [],
+          foundation: []
+        },
+        circle_adapter: {
+          label: "circle_adapter.py",
+          desc: "Plant Kreise/Einkreisungen um eine erkannte Zielregion.",
+          organs: ["hand", "reflex"],
+          gates: [],
+          foundation: ["canonical_model"]
+        },
+        text_adapter: {
+          label: "text_adapter.py",
+          desc: "Byte-erhaltendes Text-Anhängen (pur) mit allen 3 Schreib-Gates.",
+          organs: ["hand"],
+          gates: ["delivery_policy", "target_resolve", "digest_gate"],
+          foundation: ["canonical_model"]
+        },
+        write_text: {
+          label: "write_text.py",
+          desc: "Setzt Text gezielt an Positionen; baut intern auf text_adapter auf.",
+          organs: ["hand"],
+          gates: ["target_resolve"],
+          foundation: ["canonical_model"]
+        },
+        live_inject_adapter: {
+          label: "live_inject_adapter.py",
+          desc: "Injiziert fertig geplante Striche gepaced per evdev ohne Neustart.",
+          organs: ["reflex"],
+          gates: [],
+          foundation: ["transport"]
+        },
+        push_adapter: {
+          label: "push_adapter.py",
+          desc: "Datei-Delta-Push (Tool per remove_tool im Harness ausgeblendet).",
+          organs: ["reflex"],
+          gates: [],
+          foundation: ["transport"]
+        },
+        issue_reporter: {
+          label: "issue_reporter.py",
+          desc: "Erstellt reproduzierbare Issues mit Bild und Chat-Auszug.",
+          organs: ["schmerz"],
+          gates: [],
+          foundation: ["canonical_model"]
+        }
+      };
+
+      const GATES = {
+        delivery_policy: {
+          label: "delivery_policy.py",
+          role: "Sicherheits-Gate",
+          desc: "Blockiert verbotene live_inject-Aufrufe auf dem Dateiweg — Standard bleibt Kopie + dry_run.",
+          organs: ["hand", "reflex"],
+          adapters: ["text_adapter"]
+        },
+        digest_gate: {
+          label: "digest_gate.py",
+          role: "Integritäts-Gate",
+          desc: "Prüft Dateierweiterung und Integrität, damit keine bestehenden Striche zerstört werden.",
+          organs: ["hand", "reflex"],
+          adapters: ["text_adapter"]
+        },
+        target_resolve: {
+          label: "target_resolve.py",
+          role: "Ziel-Resolver",
+          desc: "Übersetzt Agenten-Ziele (Zeile, Element, Box) eindeutig ins kanonische Koordinatensystem.",
+          organs: ["augen", "hand", "reflex"],
+          adapters: ["render_crop", "ocr_engines", "ocr_consensus", "text_adapter", "write_text"]
+        },
+        stroke_geometry: {
+          label: "stroke_geometry.py",
+          role: "Geometrie-Kern",
+          desc: "Gemeinsame Bounding-Box- und Strichgeometrie für OCR und Lesen — kein Copy-Paste.",
+          organs: ["augen"],
+          adapters: ["read_adapter", "ocr_engines", "ocr_consensus"]
+        }
+      };
+
+      const FOUNDATION = {
+        transport: {
+          id: "transport",
+          emoji: "🩸",
+          label: "transport.py",
+          nickname: "Blutkreislauf",
+          desc: "Einzige SSH-Schicht des gesamten MCPs. Verbindliche Reihenfolge: usb → wlan → tailscale. Fällt alles aus, bekommen alle Organe dieselbe ehrliche Fehlerliste.",
+          organs: ["herz", "augen", "nerven", "reflex", "schmerz"]
+        },
+        canonical_model: {
+          id: "canonical_model",
+          emoji: "🦴",
+          label: "canonical_model.py",
+          nickname: "Skelett (v3 eingefroren)",
+          desc: "Gemeinsames Seiten- und Koordinatenmodell für Paper Pro (1620×2160). Eingefrorener SHA-256: abefd7bb… — Abweichung ohne Owner-Freigabe ist harter Abbruch.",
+          organs: ["augen", "hand", "reflex", "schmerz"]
+        }
+      };
+
+      const SCENARIOS = [
+        {
+          id: "overview",
+          label: "Alle Organe",
+          apply: () => ({ mode: "overview" })
+        },
+        {
+          id: "s1",
+          label: "1. Puls prüfen (health)",
+          apply: () => ({ mode: "tool", id: "health" })
+        },
+        {
+          id: "s2",
+          label: "2. Lesen & OCR-Konsil",
+          apply: () => ({
+            mode: "custom",
+            badge: "Szenario 2 · Eskalationskette",
+            colorVar: "--chart-2",
+            title: "Seite lesen → Lupe → OCR-Konsil",
+            meta: "3 verschachtelte Stufen statt 1 teuren Monolith",
+            quote:
+              "„Erst öffne ich mein Auge (read_page). Ist meine Handschrift unsicher, halte ich die Lupe dran (render_crop) und rufe dann das Ärztekonsil (ocr_consensus). Alle drei greifen auf denselben Sehnerv (read_adapter) und dasselbe Skelett (canonical_model) zu.“",
+            why:
+              "Modularität spart Zeit und verhindert Halluzinationen: Unsichere Texte werden nicht blind geglaubt, sondern gezielt eskaliert.",
+            organs: ["augen"],
+            tools: ["read_page", "render_crop", "ocr_consensus"],
+            adapters: ["device_adapter", "read_adapter", "render_crop", "ocr_engines", "ocr_coherence", "ocr_consensus"],
+            gates: ["target_resolve", "stroke_geometry"],
+            foundation: ["transport", "canonical_model"],
+            stack: [
+              { layer: "1", label: "Agent" },
+              { layer: "2", label: "read_page → render_crop → ocr_consensus" },
+              { layer: "3", label: "read_adapter + ocr_engines + ocr_coherence" },
+              { layer: "3b", label: "target_resolve + stroke_geometry" },
+              { layer: "4", label: "transport.py + canonical_model.py" }
+            ]
+          })
+        },
+        {
+          id: "s3",
+          label: "3. Sicher markieren",
+          apply: () => ({ mode: "tool", id: "annotate_page" })
+        },
+        {
+          id: "s4",
+          label: "4. Verschachtelter Live-Strich",
+          apply: () => ({ mode: "tool", id: "draw_live_evdev" })
+        }
+      ];
+
+      let activeScenarioId = "overview";
+      let selection = { mode: "overview" };
+
+      const els = {
+        scenarioBar: document.getElementById("scenario-bar"),
+        inspector: document.getElementById("inspector"),
+        inspBadge: document.getElementById("insp-badge"),
+        inspMeta: document.getElementById("insp-meta"),
+        inspTitle: document.getElementById("insp-title"),
+        inspQuote: document.getElementById("insp-quote"),
+        inspStack: document.getElementById("insp-stack"),
+        inspWhy: document.getElementById("insp-why"),
+        resetBtn: document.getElementById("reset-btn"),
+        layerAgent: document.getElementById("layer-agent"),
+        organsGrid: document.getElementById("organs-grid"),
+        adaptersGrid: document.getElementById("adapters-grid"),
+        gatesGrid: document.getElementById("gates-grid"),
+        foundationGrid: document.getElementById("foundation-grid")
+      };
+
+      function organById(id) {
+        return ORGANS.find((o) => o.id === id);
+      }
+
+      function renderStatic() {
+        // Scenario buttons
+        els.scenarioBar.innerHTML = "";
+        SCENARIOS.forEach((sc) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.scenario = sc.id;
+          btn.textContent = sc.label;
+          btn.className =
+            "scenario-btn px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer";
+          btn.addEventListener("click", () => {
+            activeScenarioId = sc.id;
+            selection = sc.apply();
+            renderState();
+          });
+          els.scenarioBar.appendChild(btn);
+        });
+
+        // Organs grid
+        els.organsGrid.innerHTML = "";
+        ORGANS.forEach((org) => {
+          const card = document.createElement("div");
+          card.dataset.organ = org.id;
+          card.className =
+            "organ-card bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 min-w-0 cursor-pointer flex flex-col";
+          card.style.setProperty("--active-accent", `var(${org.colorVar})`);
+
+          const header = document.createElement("div");
+          header.className = "flex items-start justify-between gap-2";
+          header.innerHTML = `
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-base" aria-hidden="true">${org.emoji}</span>
+                <span class="text-sm font-bold text-[var(--foreground)] truncate">${org.name}</span>
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${org.subtitle}</div>
+            </div>
+            <span class="shrink-0 w-2.5 h-2.5 rounded-full mt-1.5" style="background: var(${org.colorVar});"></span>
+          `;
+
+          const toolsWrap = document.createElement("div");
+          toolsWrap.className = "flex flex-wrap gap-1.5 pt-1";
+          org.tools.forEach((toolKey) => {
+            const t = TOOLS[toolKey];
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.dataset.tool = toolKey;
+            btn.className =
+              "chip-btn inline-flex items-center gap-1 px-2 py-1 rounded-md font-mono text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--code-foreground)] hover:border-[var(--primary)] cursor-pointer";
+            btn.style.setProperty("--active-accent", `var(${org.colorVar})`);
+
+            const nameSpan = document.createElement("span");
+            nameSpan.textContent = toolKey;
+            if (t.status === "removed") nameSpan.className = "line-through text-[var(--muted-foreground)]";
+            btn.appendChild(nameSpan);
+
+            if (t.status === "removed") {
+              const badge = document.createElement("span");
+              badge.textContent = "remove_tool";
+              badge.className = "text-xs px-1 rounded bg-[var(--card)] text-[var(--error)] border border-[var(--border)]";
+              btn.appendChild(badge);
+            } else if (t.status === "wip") {
+              const badge = document.createElement("span");
+              badge.textContent = "wt";
+              badge.title = "im Working Tree (noch nicht auf main)";
+              badge.className = "text-xs px-1 rounded bg-[var(--card)] text-[var(--warning)] border border-[var(--border)]";
+              btn.appendChild(badge);
+            }
+
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              activeScenarioId = "";
+              selection = { mode: "tool", id: toolKey };
+              renderState();
+            });
+            toolsWrap.appendChild(btn);
+          });
+
+          const nick = document.createElement("div");
+          nick.className = "text-xs italic text-[var(--muted-foreground)] pt-2 mt-auto border-t border-[var(--card-border)]";
+          nick.textContent = `„Ich bin ${org.nickname}.“`;
+
+          card.appendChild(header);
+          card.appendChild(toolsWrap);
+          card.appendChild(nick);
+
+          card.addEventListener("click", () => {
+            activeScenarioId = "";
+            selection = { mode: "organ", id: org.id };
+            renderState();
+          });
+
+          els.organsGrid.appendChild(card);
+        });
+
+        // Adapters grid
+        els.adaptersGrid.innerHTML = "";
+        Object.keys(ADAPTERS).forEach((key) => {
+          const ad = ADAPTERS[key];
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.adapter = key;
+          btn.className =
+            "chip-btn px-2.5 py-1.5 rounded-lg font-mono text-xs border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer";
+          btn.textContent = ad.label;
+          btn.addEventListener("click", () => {
+            activeScenarioId = "";
+            selection = { mode: "adapter", id: key };
+            renderState();
+          });
+          els.adaptersGrid.appendChild(btn);
+        });
+
+        // Gates grid
+        els.gatesGrid.innerHTML = "";
+        Object.keys(GATES).forEach((key) => {
+          const gt = GATES[key];
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.gate = key;
+          btn.className =
+            "chip-btn px-2.5 py-1.5 rounded-lg font-mono text-xs font-medium border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer";
+          btn.textContent = gt.label;
+          btn.addEventListener("click", () => {
+            activeScenarioId = "";
+            selection = { mode: "gate", id: key };
+            renderState();
+          });
+          els.gatesGrid.appendChild(btn);
+        });
+
+        // Foundation grid
+        els.foundationGrid.innerHTML = "";
+        Object.keys(FOUNDATION).forEach((key) => {
+          const fd = FOUNDATION[key];
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.foundation = key;
+          btn.className =
+            "foundation-btn text-left p-3.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] space-y-1 cursor-pointer min-w-0";
+          btn.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-sm font-bold font-mono text-[var(--foreground)]">${fd.emoji} ${fd.label}</span>
+              <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">${fd.nickname}</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${fd.desc}</p>
+          `;
+          btn.addEventListener("click", () => {
+            activeScenarioId = "";
+            selection = { mode: "foundation", id: key };
+            renderState();
+          });
+          els.foundationGrid.appendChild(btn);
+        });
+
+        els.layerAgent.addEventListener("click", () => {
+          activeScenarioId = "overview";
+          selection = { mode: "overview" };
+          renderState();
+        });
+
+        els.resetBtn.addEventListener("click", () => {
+          activeScenarioId = "overview";
+          selection = { mode: "overview" };
+          renderState();
+        });
+      }
+
+      function computeView() {
+        if (selection.mode === "overview") {
+          return {
+            isOverview: true,
+            badge: "Übersicht · 6 Organe",
+            colorVar: "--primary",
+            title: "Alle 6 Organe im Zusammenspiel",
+            meta: "Klicke ein Organ, Tool, Modul oder Szenario",
+            quote:
+              "„Ich bin Jacks kompletter Werkzeugkasten. Für das Gehirn oben bin ich nur eine flache Liste aus Tool-Aufrufen. Doch sobald er draw_live_evdev sagt, ruft mein Reflexbogen erst meine Schreibhand auf, meine Schreibhand fragt drei Wächter-Zellen, und erst ganz unten schickt mein Blutkreislauf den Puls ans Kabel.“",
+            why:
+              "Keine Logik wird doppelt gebaut: Ein einziger Transport spricht SSH, ein eingefrorenes Datenmodell beschreibt Seiten und Koordinaten, und alle Schreibpfade laufen zwangsweise durch dieselben Sicherheits-Gates.",
+            stack: [
+              { layer: "1", label: "Agent (flache Tools)" },
+              { layer: "2", label: "server.py (6 Organe)" },
+              { layer: "3", label: "16 Adapter + 4 Wächter" },
+              { layer: "4", label: "transport.py + canonical_model.py" }
+            ],
+            organs: null,
+            tools: null,
+            adapters: null,
+            gates: null,
+            foundation: null
+          };
+        }
+
+        if (selection.mode === "custom") {
+          return Object.assign({ isOverview: false }, selection);
+        }
+
+        if (selection.mode === "organ") {
+          const o = organById(selection.id);
+          return {
+            isOverview: false,
+            badge: `${o.emoji} Organ · ${o.nickname}`,
+            colorVar: o.colorVar,
+            title: `${o.name} — ${o.subtitle}`,
+            meta: `${o.tools.length} Tool(s) · ${o.adapters.length} Adapter`,
+            quote: o.quote,
+            why: o.why,
+            stack: o.stack,
+            organs: new Set([o.id]),
+            tools: new Set(o.tools),
+            adapters: new Set(o.adapters),
+            gates: new Set(o.gates),
+            foundation: new Set(o.foundation)
+          };
+        }
+
+        if (selection.mode === "tool") {
+          const t = TOOLS[selection.id];
+          const o = organById(t.organ);
+          const statusNote =
+            t.status === "removed"
+              ? " · per remove_tool ausgeblendet"
+              : t.status === "wip"
+              ? " · im Working Tree (noch nicht auf main)"
+              : "";
+          return {
+            isOverview: false,
+            badge: `${o.emoji} Tool · ${o.name}`,
+            colorVar: o.colorVar,
+            title: `${t.title}${statusNote}`,
+            meta: `Ebene 2 Dispatch → ${t.adapters.length} Adapter · ${t.gates.length} Gate(s)`,
+            quote: t.quote,
+            why: t.why,
+            stack: t.stack,
+            organs: new Set([o.id]),
+            tools: new Set([selection.id]),
+            adapters: new Set(t.adapters),
+            gates: new Set(t.gates),
+            foundation: new Set(t.foundation)
+          };
+        }
+
+        if (selection.mode === "adapter") {
+          const ad = ADAPTERS[selection.id];
+          const usedByTools = Object.keys(TOOLS).filter((tk) => TOOLS[tk].adapters.includes(selection.id));
+          return {
+            isOverview: false,
+            badge: "Ebene 3a · Spezialist",
+            colorVar: "--primary",
+            title: ad.label,
+            meta: `Genutzt von ${ad.organs.length} Organ(en) · ${usedByTools.length} Tool(s)`,
+            quote: `„Ich bin ${ad.label}. Der Agent ruft mich nie direkt beim Namen — ich arbeite im Schatten für ${ad.organs.map((id) => organById(id).name).join(", ")}.“`,
+            why: ad.desc,
+            stack: [
+              { layer: "2", label: usedByTools.length ? usedByTools.join(" / ") : "server.py" },
+              { layer: "3", label: ad.label },
+              ...(ad.gates.length ? [{ layer: "3b", label: ad.gates.join(", ") }] : []),
+              ...(ad.foundation.length ? [{ layer: "4", label: ad.foundation.join(" + ") }] : [])
+            ],
+            organs: new Set(ad.organs),
+            tools: new Set(usedByTools),
+            adapters: new Set([selection.id]),
+            gates: new Set(ad.gates),
+            foundation: new Set(ad.foundation)
+          };
+        }
+
+        if (selection.mode === "gate") {
+          const gt = GATES[selection.id];
+          const usedByTools = Object.keys(TOOLS).filter((tk) => TOOLS[tk].gates.includes(selection.id));
+          return {
+            isOverview: false,
+            badge: `Ebene 3b · ${gt.role}`,
+            colorVar: "--warning",
+            title: gt.label,
+            meta: `Bewacht ${gt.organs.length} Organ(e) · ${usedByTools.length} Tool(s)`,
+            quote: `„Ich bin ${gt.label}, eine von Jacks Wächter-Zellen. An mir kommt kein relevanter Call vorbei, der ${gt.role.toLowerCase()}-Regeln brechen will.“`,
+            why: gt.desc,
+            stack: [
+              { layer: "2", label: usedByTools.join(" / ") },
+              { layer: "3b", label: gt.label },
+              ...(gt.adapters.length ? [{ layer: "3", label: gt.adapters.join(", ") }] : [])
+            ],
+            organs: new Set(gt.organs),
+            tools: new Set(usedByTools),
+            adapters: new Set(gt.adapters),
+            gates: new Set([selection.id]),
+            foundation: new Set()
+          };
+        }
+
+        if (selection.mode === "foundation") {
+          const fd = FOUNDATION[selection.id];
+          const usedByTools = Object.keys(TOOLS).filter((tk) => TOOLS[tk].foundation.includes(selection.id));
+          const usedByAdapters = Object.keys(ADAPTERS).filter((ak) => ADAPTERS[ak].foundation.includes(selection.id));
+          return {
+            isOverview: false,
+            badge: `${fd.emoji} Ebene 4 · Fundament`,
+            colorVar: "--primary",
+            title: `${fd.label} — ${fd.nickname}`,
+            meta: `Trägt ${fd.organs.length} Organe · ${usedByAdapters.length} Adapter`,
+            quote: `„Ich bin Jacks ${fd.nickname} (${fd.label}). Ohne mich stehen ${fd.organs.map((id) => organById(id).name).join(", ")} still.“`,
+            why: fd.desc,
+            stack: [
+              { layer: "1", label: "Agent" },
+              { layer: "2", label: `${fd.organs.length} Organe` },
+              { layer: "3", label: `${usedByAdapters.length} Adapter` },
+              { layer: "4", label: fd.label }
+            ],
+            organs: new Set(fd.organs),
+            tools: new Set(usedByTools),
+            adapters: new Set(usedByAdapters),
+            gates: new Set(),
+            foundation: new Set([selection.id])
+          };
+        }
+      }
+
+      function renderState() {
+        const v = computeView();
+        const orgSet = v.organs ? new Set(v.organs) : null;
+        const toolSet = v.tools ? new Set(v.tools) : null;
+        const adSet = v.adapters ? new Set(v.adapters) : null;
+        const gateSet = v.gates ? new Set(v.gates) : null;
+        const fdSet = v.foundation ? new Set(v.foundation) : null;
+
+        // Scenario buttons active styling
+        els.scenarioBar.querySelectorAll("button").forEach((b) => {
+          const isAct = b.dataset.scenario === activeScenarioId;
+          if (isAct) {
+            b.style.backgroundColor = "var(--primary)";
+            b.style.color = "var(--primary-foreground)";
+            b.style.borderColor = "var(--primary)";
+          } else {
+            b.style.backgroundColor = "var(--card)";
+            b.style.color = "var(--foreground)";
+            b.style.borderColor = "var(--border)";
+          }
+        });
+
+        // Inspector
+        els.inspector.style.setProperty("--active-accent", `var(${v.colorVar})`);
+        els.inspBadge.textContent = v.badge;
+        els.inspBadge.style.borderColor = `var(${v.colorVar})`;
+        els.inspMeta.textContent = v.meta;
+        els.inspTitle.textContent = v.title;
+        els.inspQuote.textContent = v.quote;
+        els.inspQuote.style.borderColor = `var(${v.colorVar})`;
+        els.inspWhy.textContent = v.why;
+        els.resetBtn.classList.toggle("hidden", v.isOverview);
+
+        // Call-Stack Breadcrumb
+        els.inspStack.innerHTML = "";
+        v.stack.forEach((step, idx) => {
+          if (idx > 0) {
+            const arr = document.createElement("span");
+            arr.className = "crumb-arrow font-mono font-bold";
+            arr.textContent = "→";
+            els.inspStack.appendChild(arr);
+          }
+          const pill = document.createElement("span");
+          pill.className =
+            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] font-mono text-xs";
+          const depth = document.createElement("span");
+          depth.className = "px-1.5 py-0.5 rounded font-bold text-xs";
+          depth.style.backgroundColor = `var(${v.colorVar})`;
+          depth.style.color = "var(--primary-foreground)";
+          depth.textContent = `E${step.layer}`;
+          const lbl = document.createElement("span");
+          lbl.textContent = step.label;
+          pill.appendChild(depth);
+          pill.appendChild(lbl);
+          els.inspStack.appendChild(pill);
+        });
+
+        // Highlight / dim nodes across all layers
+        els.organsGrid.querySelectorAll("[data-organ]").forEach((el) => {
+          const id = el.dataset.organ;
+          const active = !orgSet || orgSet.has(id);
+          el.classList.toggle("node-dim", !active);
+          el.classList.toggle("node-active", Boolean(orgSet && orgSet.has(id)));
+        });
+
+        els.organsGrid.querySelectorAll("[data-tool]").forEach((el) => {
+          const id = el.dataset.tool;
+          const active = !toolSet || toolSet.has(id);
+          el.classList.toggle("node-dim", !active);
+          el.classList.toggle("node-active", Boolean(toolSet && toolSet.has(id)));
+        });
+
+        els.adaptersGrid.querySelectorAll("[data-adapter]").forEach((el) => {
+          const id = el.dataset.adapter;
+          const active = !adSet || adSet.has(id);
+          el.classList.toggle("node-dim", !active);
+          el.classList.toggle("node-active", Boolean(adSet && adSet.has(id)));
+          el.style.setProperty("--active-accent", `var(${v.colorVar})`);
+        });
+
+        els.gatesGrid.querySelectorAll("[data-gate]").forEach((el) => {
+          const id = el.dataset.gate;
+          const active = !gateSet || gateSet.has(id);
+          el.classList.toggle("node-dim", !active);
+          el.classList.toggle("node-active", Boolean(gateSet && gateSet.has(id)));
+          el.style.setProperty("--active-accent", `var(${v.colorVar})`);
+        });
+
+        els.foundationGrid.querySelectorAll("[data-foundation]").forEach((el) => {
+          const id = el.dataset.foundation;
+          const active = !fdSet || fdSet.has(id);
+          el.classList.toggle("node-dim", !active);
+          el.classList.toggle("node-active", Boolean(fdSet && fdSet.has(id)));
+          el.style.setProperty("--active-accent", `var(${v.colorVar})`);
+        });
+      }
+
+      renderStatic();
+      renderState();
+    })();
+  </script>
+</body>
+</html>
