@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Mandatory Eval-Gate commit-msg hook for remarkable-atlas.
+# Enforces Section 8 of AGENTS.md: "Ohne Testung keine Implementierung".
+set -euo pipefail
+
+MSG_FILE="${1:-}"
+if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
+  echo "[eval-gate] FEHLER: Commit-Message-Datei fehlt." >&2
+  exit 1
+fi
+
+# Strip comment lines starting with #
+CONTENT="$(grep -v '^[[:space:]]*#' "$MSG_FILE" || true)"
+SUBJECT="$(printf '%s\n' "$CONTENT" | head -n 1)"
+
+# Inspect staged files: if any code under mcp/, canonical_model.py, or plugin/ is staged,
+# Eval: + Tests: are strictly mandatory regardless of commit prefix.
+STAGED="$(git diff --cached --name-only 2>/dev/null || true)"
+TOUCHES_CODE=0
+if printf '%s\n' "$STAGED" | grep -Eq '^(mcp/remarkable_atlas_mcp/|canonical_model\.py$|plugin/scripts/)'; then
+  TOUCHES_CODE=1
+fi
+
+# Allow pure docs/chore/ci commits ONLY when no runtime code is staged.
+if [ "$TOUCHES_CODE" -eq 0 ] && printf '%s' "$SUBJECT" | grep -Eq '^(docs|chore|ci|style)(\([^)]+\))?:'; then
+  exit 0
+fi
+
+# Merge commits generated automatically also need Eval: unless explicitly waived by owner.
+MISSING=0
+if ! printf '%s\n' "$CONTENT" | grep -Eq '^[[:space:]]*Eval:[[:space:]]*[^[:space:]]+'; then
+  echo "[eval-gate] ABGELEHNT: Pflichtzeile 'Eval: <Ergebnis>' fehlt in der Commit-Message." >&2
+  MISSING=1
+fi
+
+if ! printf '%s\n' "$CONTENT" | grep -Eq '^[[:space:]]*Tests:[[:space:]]*[^[:space:]]+'; then
+  echo "[eval-gate] ABGELEHNT: Pflichtzeile 'Tests: <Befehl -> Ergebnis>' fehlt in der Commit-Message." >&2
+  MISSING=1
+fi
+
+if [ "$MISSING" -ne 0 ]; then
+  cat >&2 <<'EOF'
+[eval-gate] Ohne lokale Evaluierung kein Feature-Commit (siehe AGENTS.md §8).
+Beispiel:
+  feat: kurze Zweckzeile
+
+  Eval: Branch 5x5 D=4.5/5 H=4.5/5 vs Baseline 4.0/5 (qwen3.6 lokal, 0 API-Tokens)
+  Tests: pytest mcp/tests -> 112 passed
+
+Reine Doku-/Chore-Commits ohne Code unter mcp/ oder canonical_model.py: Prefix 'docs:' / 'chore:' nutzen.
+EOF
+  exit 1
+fi
+
+exit 0
