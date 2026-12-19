@@ -6,7 +6,7 @@
 
 | Repo / Pfad | Rolle | Stand / Tags | Status |
 |---|---|---|---|
-| `/Users/samuelfleig/Projects/01_WORK/Remarkable/Remarkable-mcp-for-Human-Agent-Interaction` | **Produkt-Repo** (herausgelöst per `git-filter-repo`: `canonical_model.py`, `corpus/`, `mcp/`, `VERSIONS.md`, `README.md`) | **PRIVATE**, `main` @ `2a6458f`, Tags `v0.1.0-core-mcp` (`4d63009`), `v0.2.0-feature-1-model-v3` (`2a6458f`) | Aktiv, getaggt, verbindliche Produkt-Basis |
+| `/Users/samuelfleig/Projects/01_WORK/Remarkable/Remarkable-mcp-for-Human-Agent-Interaction` | **Produkt-Repo** (herausgelöst per `git-filter-repo`: `canonical_model.py`, `corpus/`, `mcp/`, `VERSIONS.md`, `README.md`) | **PRIVATE**, `main` @ `63f3ff8`, Tags `v0.1.0-core-mcp` (`4d63009`) bis `v0.5.0-feature-4-live-tools` (`a08a4fd`) | Aktiv, getaggt, verbindliche Produkt-Basis |
 | `/Users/samuelfleig/Projects/01_WORK/Remarkable/atlas` | **Swarm- & Integrations-Repo** (`codex/mcp-integration`, Worker-Worktrees unter `../.worktrees/`, Bestandsdoku, Verträge `AGENTS.md`, `SPEC.md`, `PROJEKTSTRUKTUR.md`) | `codex/mcp-integration` @ `e6aa391` | Aktiv für Entwicklung & Doku |
 | `/Users/samuelfleig/Projects/01_WORK/Remarkable/.worktrees/*` | Isolierte Git-Worktrees pro Worker (je Aufgabe 1 Worktree) | `atlas-model-v3`, `atlas-tool-*`, `atlas-grok-integrate` etc. | Temporäre Arbeitsbereiche (nicht in `main` pushen) |
 

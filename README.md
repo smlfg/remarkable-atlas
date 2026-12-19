@@ -1,5 +1,7 @@
 # reMarkable Atlas
 
+> **Hinweis (19.12.2026):** Der MCP lebt jetzt ausschließlich im Produkt-Repo **`Remarkable-mcp-for-Human-Agent-Interaction`**. `atlas/mcp` ist eingefroren — hier nicht mehr entwickeln (nichts gelöscht).
+
 **Samuel Fleig** · [samuelfleig.com](https://samuelfleig.com)
 
 **Handschrift, Stift, Feedback — ohne den Lernfluss zu verlassen.**
