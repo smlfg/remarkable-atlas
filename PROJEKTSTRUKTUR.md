@@ -6,8 +6,8 @@
 
 | Repo / Pfad | Rolle | Stand / Tags | Status |
 |---|---|---|---|
-| `/Users/samuelfleig/Projects/01_WORK/Remarkable/Remarkable-mcp-for-Human-Agent-Interaction` | **Produkt-Repo** (herausgelöst per `git-filter-repo`: `canonical_model.py`, `corpus/`, `mcp/`, `VERSIONS.md`, `README.md`) | **PRIVATE**, `main` @ `63f3ff8`, Tags `v0.1.0-core-mcp` (`4d63009`) bis `v0.5.0-feature-4-live-tools` (`a08a4fd`) | Aktiv, getaggt, verbindliche Produkt-Basis |
-| `/Users/samuelfleig/Projects/01_WORK/Remarkable/atlas` | **Swarm- & Integrations-Repo** (`codex/mcp-integration`, Worker-Worktrees unter `../.worktrees/`, Bestandsdoku, Verträge `AGENTS.md`, `SPEC.md`, `PROJEKTSTRUKTUR.md`) | `codex/mcp-integration` @ `e6aa391` | Aktiv für Entwicklung & Doku |
+| `/Users/samuelfleig/Projects/01_WORK/Remarkable/Remarkable-mcp-for-Human-Agent-Interaction` | **Produkt-Repo — kanonisch** (herausgelöst per `git-filter-repo`: `canonical_model.py`, `corpus/`, `mcp/`, `VERSIONS.md`, `README.md`) | **PRIVATE**, `main` @ `a740cb8` (19.12. 18:33, **3 ahead** vs. `origin/main` @ `63f3ff8`), Tags `v0.1.0-core-mcp` (`4d63009`) bis `v0.5.0-feature-4-live-tools` (`a08a4fd`); PRs #9–#16 + `v0.5.1-rc1` nur in `VERSIONS.md`, **untagged**; 17 Tools | Aktiv, verbindliche Produkt-Basis — hier wird weiterentwickelt |
+| `/Users/samuelfleig/Projects/01_WORK/Remarkable/atlas` | **Swarm- & Integrations-Repo — eingefroren** (19.12.2026: `atlas/mcp` wird nicht mehr weiterentwickelt, nichts gelöscht; Bestandsdoku, Verträge `AGENTS.md`, `SPEC.md`, diese Datei) | `codex/mcp-integration` @ `7011d3b` (19.12. 17:58) | Nur noch Bestand & Doku; 33 Worktrees / 34 Branches sind Bau-Spuren, keine zweite Wahrheit |
 | `/Users/samuelfleig/Projects/01_WORK/Remarkable/.worktrees/*` | Isolierte Git-Worktrees pro Worker (je Aufgabe 1 Worktree) | `atlas-model-v3`, `atlas-tool-*`, `atlas-grok-integrate` etc. | Temporäre Arbeitsbereiche (nicht in `main` pushen) |
 
 ### Die 12 Alt-Repos aus `BESTAND-2026-11-17.md` — Was gehört wohin, was bleibt unangetastet
@@ -46,10 +46,10 @@
 
 ## 3. Benchmarks & eingefrorenes Goldset
 
-Eine parallele OpenCode-Session bereitet ein eingefrorenes Gold-Evaluierungsset vor. Bis zur Lieferung gilt:
+Das Goldset ist geliefert und eingefroren (Stand 19.12.2026):
 
-- **Manifest-Pfad:** `UNKNOWN` (wird nach Lieferung hier eingetragen — niemals erfinden).
-- **Eingefrorene Seitenliste:** Nach Festlegung wird die Liste **nie erweitert** (keine neuen Kalibrierungsseiten).
+- **Manifest-Pfad:** `corpus/manifest.json` (in beiden Repos identisch vorhanden, `frozen_at: 2026-12-18`, 18 Seiten, je Eintrag Quell-`.rm` + Notizbuch + Inhaltstypen).
+- **Eingefrorene Seitenliste:** Die 18 Seiten im Manifest **nie erweitern** (keine neuen Kalibrierungsseiten).
 - **Vier getrennte Metriken (nie zu einer Zahl vermischen):**
   1. **(a) Darstellbarkeit ohne Sonderfall:** `ja` / `nein` je Seite über denselben generischen Parser.
   2. **(b) Erkennungsqualität:** als **eigene Kurve** (Zeichen-/Struktur-Metrik getrennt pro Engine/Konsens, nie mit Darstellbarkeit vermengen).
@@ -59,16 +59,15 @@ Eine parallele OpenCode-Session bereitet ein eingefrorenes Gold-Evaluierungsset 
 
 ---
 
-## 4. Offene Punkte (Stand 2026-12-18)
+## 4. Offene Punkte (Stand 2026-12-19, 18:33)
 
-1. **Swarm-Features noch nicht im Produkt-Repo versioniert:**
-   `ocr-engines` (`ocr_engines.py`), `ocr-consensus` (`ocr_consensus.py`), `render-crop` (`render_crop.py`), `append-text` (`text_adapter.py`), `push-safe` (`push_adapter.py`) sowie Groks 9-Tool-Integration (`e6aa391`) liegen bisher nur in `atlas` (`codex/mcp-integration`), noch nicht als Feature-Tags (`v0.3.0-feature-2-...`) in `Remarkable-mcp-for-Human-Agent-Interaction`.
-2. **Test- und SPEC-Stand in `atlas`:**
-   - Historischer Zwischenstand `445353d` (direkt nach Merge der 5 Worker, vor Groks Integrations-Commit `b22f52b`) hatte **7 rote Tests** (`3×` veraltete v2-Hash-Erwartung, `4×` `ocr_consensus`-Argumentreihenfolge).
-   - An `atlas`-HEAD `e6aa391` laufen alle **82 Modul-/Integrationstests grün**, aber die in `SPEC.md` Abschnitt 0 dokumentierten Produkt-Lücken (Summary-Limit ohne `stroke_ids`-Ballast, echte Confidence statt Konstanten/`SequenceMatcher`, Zeilen-Index-/Textsuche-Ziele, Dry-Run-Vorschau-PNG + Begründungen, Transport-Kopplung, Chat-E2E je Tool) sind **noch offen**.
-3. **Transport / SSH:**
-   Host-Alias `remarkable-wlan` fehlt noch in `~/.ssh/config`; WLAN auf dem Tablet lehnte zuletzt Port 22 ab (`Connection refused`), Tailscale war `offline`.
-4. **Sichtbarkeit:**
+1. **Produkt-`main` läuft `atlas` davon:**
+   Features aus `atlas` sind im Produkt-Repo getaggt (`v0.3.0-feature-2-tools`, `v0.4.0-feature-3-plugin`, `v0.5.0-feature-4-live-tools`). Darüber hinaus: acht Nacht-PRs (#9–#16, 00:44–08:56), `v0.5.1-rc1` nur in `VERSIONS.md` dokumentiert (**kein Tag**), abends `report_issue`-Merge, Tailscale-Adapter (17 Tools) und Feature-5-Doku. Lokal **3 Commits ahead** vs. `origin/main` (`63f3ff8`) — **nicht gepusht**. Tag erst bei grüner Eval (siehe `AGENTS.md` §8).
+2. **Tablet-Abnahme offen:**
+   Chat-E2E je Tool am echten Tablet ist `UNKNOWN` (Freeze-Commit `1a3933a`: `health()` sauber fehlgeschlagen, Tablet offline; lokaler D3-Check grün). Ohne diesen Schritt kein freigegebener Lernstand (`UNKNOWN`-Sperre, Abschnitt 2).
+3. **Transport / SSH** (Quelle: `2026-12-19/2026-12-19_inventur-atlas-transport.md`):
+   USB (`remarkable-usb`, `10.11.99.1`) aktiv, Cloud (`rmapi`) aktiv, lokales Ollama aktiv. WLAN-SSH nicht erreichbar (keine IPv4 auf `wlan0`, kein `remarkable-wlan`-Alias in `~/.ssh/config`); Tailscale offline.
+4. **Aufräumen in `atlas` (Sortierliste: `2026-12-19/offene-dateien-sortierung-2026-12-19.md`):**
+   `atlas/mcp` eingefroren; 33 Worktrees / 34 Branches aufräumen erst nach Merge-Liste, nie blind. Sortierung am 19.12. abends ausgeführt: Hooks, Plugin-Config und Doku committet, Artefakte ignoriert, PDF-Duplikat in den Papierkorb. **Offen bleibt:** `bench/agent/` (2 rote Tests: H05-Order-Grader + Site-Prüfung im verschachtelten Site-Repo) und das Produkt-Repo (ungeklärte `read_adapter.py`-Änderung + `mcp/uv.lock` + 3 ahead, Push blockiert).
+5. **Sichtbarkeit:**
    Produkt-Repo bleibt `PRIVATE`; Umstellung entscheidet nur Samuel.
-5. **Goldset-Manifest:**
-   Pfad der parallelen OpenCode-Session ist aktuell `UNKNOWN`.

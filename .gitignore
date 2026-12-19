@@ -1,2 +1,10 @@
 .DS_Store
 *.raw
+.archify/
+bench/runs/
+__pycache__/
+.pytest_cache/
+.venv/
+2026-12-19/previews/
+2026-12-19/snapshots/
+bench/agent/site/

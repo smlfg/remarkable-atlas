@@ -1,0 +1,1265 @@
+wei baut man einen mcp
+Ein Plugin für HAI / KI-Agenten (z. B. für deinen Workﬂow) Ein gebündeltes
+Erweiterungspaket, das alles rund ums reMarkable als eine Einheit
+zusammenfasst (Skills, MCP-Server/Tools, Regeln, Hooks) und sich gemeinsam
+installieren, aktivieren oder teilen lässt – statt einzelner loser Skripte und Skills.
+Beispiel: Ein eigenes remarkable-Plugin, das Tablet-Upload, Rücklesen/OCR
+und deine Lernblatt-Skills in einem Paket bündelt.
+Weil ein paar sachen liegen in Studium
+andere in diesem ordner
+etc
+es ist zu viel und zu chaotisch struktiert
+es soll ein MCP sein
+damit ich all meine Tablet dinge 
+harnress agnostisch anbinden kann
+er braucht eine smarte und funktoniele struktur
+bsp lesen
+für lesen gibt es 15 wege
+diese werden Essakliered redundat
+erst direkt über rm tablt
+dann über pdf
+dann über ocr
+dann über vlm
+für schreiben
+erst über skill 1
+dann über skill2 
+für datei verwaltung
+für erstellung
+also 4 überketragreiren
+in der MCP struktur
+und in diesen liegen dann 
+die verscheienen alternativen
+aber erst nach remarkeble healt
+auch hier resilienz
+kabel
+ssh
+tailscale
+Kannst du das prompt Boosten!?
+Gedächtnis gelesen
+
+MCP-Plugin für reMarkable 
+
+ Teilen 
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 1/35
+Feld: Integrations- und Resilience-Engineering. Konkret geht es um einen MCP-Server,
+der vorhandene Geräte-Werkzeuge hinter einer stabilen Schnittstelle bündelt und bei
+Ausfällen auf die nächste Methode ausweicht.
+1. Was ein Proﬁ zusätzlich macht: Bevor er neuen Code schreibt, erstellt er eine Liste
+aller Skripte und Skills, die es schon gibt. Pro Kategorie behält er höchstens 3–4
+Methoden, gemessen an Erfolgsquote und Dauer. 15 Wege zum Lesen sind kein
+Sicherheitsnetz, sondern das Chaos selbst. Jedes Tool gibt außerdem zurück, welche
+Methode gegriffen hat und warum die vorherigen gescheitert sind.
+2. Rohmaterial: Deine bestehenden Skripte und Skills in den Studiums-Ordnern, in
+smlfg/remarkable-atlas und in smlfg/keepitsimple. Dazu die echten Fehlerlogs
+vom Paper Pro, also wann SSH, Kabel oder Tailscale tatsächlich ausgefallen sind. Und die
+MCP-Speziﬁkation selbst statt eines Tutorials.
+3. Methoden und Werkzeuge: Python mit FastMCP. Das Fallback-Muster als geordnete
+Liste von „Strategien“ je Kategorie, mit Timeout und strukturiertem Ergebnis. Ein
+Health-Check als Voraussetzung, der den Transportweg wählt (Kabel → SSH im WLAN
+→ Tailscale). Für .rm-Dateien rmscene. Zum Testen der MCP Inspector. Vorher wird
+geprüft, ob es schon einen reMarkable-MCP gibt, den man übernehmen oder erweitern
+kann. Ob einer existiert, habe ich nicht nachgesehen.
+4. Externe Prüfung: Derselbe Server läuft unverändert in zwei verschiedenen
+Harnesses, zum Beispiel Claude Code und Hermes. Ein Testlauf zieht absichtlich das
+Kabel bzw. schaltet WLAN ab und zeigt, dass das Lesen trotzdem über den nächsten
+Weg klappt.
+Verbesserter Prompt:
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 2/35
+Baue einen MCP-Server remarkable-mcp (Python, FastMCP), der alle meine
+reMarkable-Paper-Pro-Funktionen harness-agnostisch bereitstellt. Kein neues Repo:
+Er kommt als Ordner mcp/ in smlfg/remarkable-atlas.
+Schritt 0 – Inventur, noch kein Code: Durchsuche meine Studiums-Ordner,
+remarkable-atlas und keepitsimple nach allen bestehenden Skripten und Skills
+fürs Tablet. Lege eine Tabelle an mit diesen Spalten: Pfad, was es tut, Kategorie (lesen /
+schreiben / dateien / erstellen), Abhängigkeiten, funktioniert es heute ja/nein. Prüfe
+außerdem, ob es schon einen reMarkable-MCP gibt, den ich übernehmen kann. Zeig
+mir die Tabelle, bevor du weitermachst.
+Struktur:
+1. health ist eine Voraussetzung, kein normales Tool: Es testet nacheinander
+USB-Kabel (10.11.99.1), SSH im WLAN und Tailscale. Es gibt den ersten
+funktionierenden Transportweg zurück, den alle anderen Tools dann nutzen.
+2. Vier Kategorien als Tools: read_page, write_page, manage_files,
+create_document.
+3. Jede Kategorie hat eine geordnete Liste von höchstens 4 Strategien, zum
+Beispiel lesen: Live-Input/.rm direkt (rmscene) → PDF-Export → OCR → VLM.
+Jede Strategie hat einen Timeout. Das Tool gibt 
+ {ergebnis, methode,
+fehlgeschlagen: [{methode, grund}]} zurück.
+4. Bestehende Skripte werden als Strategien eingebunden und nicht neu
+geschrieben. Was in der Inventur nicht funktioniert, ﬂiegt raus.
+Fertig ist es, wenn: (a) der MCP Inspector alle 5 Tools zeigt, (b) derselbe Server ohne
+Codeänderung in Claude Code und in Hermes eine Seite liest, (c) beim Lesen mit
+abgezogenem Kabel automatisch der nächste Transportweg greift und das im
+Ergebnis sichtbar ist.
+Kosten: Die Inventur kostet vorher etwa 1–2 Stunden. Sie lohnt sich trotzdem, weil sie
+die 15 Wege auf ein wartbares Maß bringt, statt einen 16. dazuzubauen.
+Mir fällt auf, dass das wieder Bau-Arbeit am Tablet ist, nach den rund 110 Stunden am
+Tutor und deinem Grundlagen-Fokus. Ich halte die Konsolidierung trotzdem für
+vertretbar, weil sie Chaos abbaut statt neues zu schaffen. Ein klares Zeitlimit würde ich
+trotzdem setzen, zum Beispiel ein Wochenende.
+Eingefügter Text
+TXT
+sooo lief gut sehr gut sogar!
+Ja, das lief wirklich gut. Die Inventur hat ihre Aufgabe erfüllt: Kein Code wurde
+geschrieben, nichts auf dem Tablet geändert, und am Ende steht eine echte
+Entscheidungsgrundlage. Bevor du „bau“ sagst, solltest du aber vier Dinge klären. Zwei
+davon ändern den Plan.
+Checking the network links before the cascade
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 3/35
+1. Deine Ausweich-Kette hat heute nur ein funktionierendes Glied. WLAN-SSH hat
+keine IP, Tailscale ist seit 41 Tagen offline. Gerade das, wofür du den MCP willst, nämlich
+Resilienz, gibt es im Moment nur auf dem Papier. Punkt (c) der Fertig-Bedingung (Kabel
+ziehen, trotzdem lesen) kann so nicht bestehen. Bring deshalb zuerst Tailscale auf dem
+Tablet wieder zum Laufen und leg einen WLAN-Host in der ~/.ssh/config an, noch
+bevor du Code schreibst. Das kostet eine Stunde und bringt sofort mehr als jedes Tool.
+2. Ein Ausweichweg muss das gleiche Ergebnis liefern, sonst ist er keiner. Das ist der
+eigentliche Designfehler im Vorschlag:
+Bei read_page liefert rmscene Striche, rm_pull ein PNG und OCR bzw. VLM
+Text. Fällt Methode 1 aus, bekommt der Agent plötzlich etwas völlig anderes zurück.
+Lege deshalb fest, wasread_page zurückgibt (z. B. immer Text plus optional ein
+Bild). Strategien, die das nicht leisten, sind Zwischenschritte und keine
+Alternativen.
+write_page mischt drei verschiedene Absichten: Striche anhängen, Text
+anhängen und ein PDF hochladen. Ein PDF-Upload ersetzt keine Korrektur auf
+deiner Seite. Teil das nach Absicht auf, z. B. annotate_page (mit Ausweichwegen)
+und den Upload unter manage_files. Ausweichen sollte nur der Transport (SSH →
+USB-Web → Cloud), nicht die Methode.
+3. SamMorrowDrums/remarkable-mcp ist näher dran, als die Bewertung „teilweise“
+vermuten lässt. Laut der Inventur kann er schon Paper Pro, .rm-Append, Upload,
+Verschieben und Umbenennen, und er ist bei dir installiert. Der Unterschied liegt vor
+allem in der Transport-Kette und deinen eigenen Skripten. Die ehrliche Alternative
+wäre: Seinen Server als eine Strategie nutzen, statt budget, pur und underline zu
+dritt danebenzustellen. Ich würde nicht gleich einen PR dort anstreben, aber im Plan
+sollte stehen, warum du drei eigene Schreibwege brauchst, wenn es einen gepﬂegten
+gibt.
+4. Diese Punkte würde ich nicht einfach übergehen:
+remarkable-relay: Der Host-Key von 167.233.28.242 hat sich geändert. Das ist
+vermutlich harmlos, weil hai-brain gekündigt ist und die IP neu vergeben sein
+könnte. Trotzdem gilt: Akzeptiere den neuen Key nicht blind. Wenn der Relay
+sowieso tot ist, nimm ihn aus der Conﬁg.
+Der fehlschlagende Test in SchlangebeißtinSchwanz heißt „tutor never reads itself
+and never overwrites ink“. Genau diese Garantie brauchst du beim
+Zurückschreiben. Bevor eine Methode daraus als Strategie in den MCP kommt,
+muss der Test grün sein.
+studium_sync, abgleich.py und rm-draw.py sind kaputt. Die lässt du einfach
+weg, wie geplant.
+Meine Antwort an den Agenten wäre ungefähr diese:
+Einverstanden mit ADAPT. Änderungen: (1) Zuerst Tailscale und WLAN-Host
+reparieren, Bau erst wenn mindestens 2 Transporte grün sind. (2) Fallback nur über
+Transport bzw. über gleichwertige Methoden; read_page gibt immer Text (+ optional
+PNG-Pfad) zurück; write_page wird zu annotate_page, Upload wandert in
+manage_files. (3) Begründe pro Strategie, warum nicht SamMorrowDrums. (4)
+Keine Strategie mit rotem Test. Zeitlimit: dieses Wochenende.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 4/35
+Das Zeitlimit meine ich ernst. Die Inventur zeigt rund 12 reMarkable-Repos. Dieser MCP
+ist nur dann ein Gewinn, wenn danach weniger Repos gepﬂegt werden müssen und
+nicht noch eins dazukommt.
+so wie komme ich dem ziel näher:
+also 
+enweder du erkärst mir visuell
+warum dein Path der richtige ist saueberes engeneerug um mein ziel zu
+erreichen
+weil na klar ich verstehe die notwernigkeit der Transporte
+aber nciht das engneering sprech
+wei baut man einen mcp
+Ein Plugin für HAI / KI-Agenten (z. B. für deinen Workﬂow) Ein gebündeltes
+Erweiterungspaket, das alles rund ums reMarkable als eine Einheit
+zusammenfasst (Skills, MCP-Server/Tools, Regeln, Hooks) und sich gemeinsam
+installieren, aktivieren oder teilen lässt – statt einzelner loser Skripte und Skills.
+Beispiel: Ein eigenes remarkable-Plugin, das Tablet-Upload, Rücklesen/OCR
+und deine Lernblatt-Skills in einem Paket bündelt.
+Weil ein paar sachen liegen in Studium
+andere in diesem ordner
+etc
+es ist zu viel und zu chaotisch struktiert
+es soll ein MCP sein
+damit ich all meine Tablet dinge 
+harnress agnostisch anbinden kann
+er braucht eine smarte und funktoniele struktur
+bsp lesen
+für lesen gibt es 15 wege
+diese werden Essakliered redundat
+erst direkt über rm tablt
+dann über pdf
+dann über ocr
+dann über vlm
+für schreiben
+erst über skill 1
+dann über skill2 
+für datei verwaltung
+für erstellung
+also 4 überketragreiren
+in der MCP struktur
+und in diesen liegen dann 
+die verscheienen alternativen
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 5/35
+aber erst nach remarkeble healt
+auch hier resilienz
+kabel
+ssh
+tailscale
+Der Kern liegt in einer einzigen Unterscheidung, die in deinem Bild fehlt: „nacheinander
+nötig“ ist etwas anderes als „einer reicht“. Die Zeichnung folgt.
+Warum deine Kette so nicht funktioniert: Du hattest „lesen: Tablet → PDF → OCR →
+VLM“ als vier Ersatzwege geplant. Das sind aber keine vier Wege zum selben Ziel,
+sondern Stufen, die aufeinander aufbauen. Ein Vergleich mit Kaffee: Du holst Bohnen,
+mahlst sie und brühst auf. Wenn die Mühle kaputt ist, nimmst du eine andere Mühle. Du
+nimmst nicht Tee. OCR ist kein Ersatz für „Datei holen“, denn OCR braucht ein Bild, und
+das Bild braucht die Datei.
+So ist es sauber aufgebaut:
+Nach rechts stehen die Stufen. Jede ist Pﬂicht.
+Nach unten stehen die Ersatzwege innerhalb einer Stufe. Fällt der erste aus, springt
+der zweite ein. Das ist deine Resilienz, aber an der richtigen Stelle.
+Ganz oben steht der Gesundheits-Check. Er legt nur fest, über welche Leitung
+geholt wird.
+Für den Agenten heißt das: Er bekommt immer dasselbe zurück, nämlich Text und ein
+Bild. Er muss sich nie fragen, ob er gerade Striche, ein PNG oder Text in der Hand hat.
+Beim Schreiben gilt dieselbe Regel. „Striche auf meine Seite malen“ und „ein PDF
+hochladen“ sind zwei verschiedene Ziele, so wie Tee und Kaffee. Deshalb gehören sie in
+zwei verschiedene Tools: annotate_page für Korrekturen auf deiner Seite und das
+Hochladen unter manage_files.
+Dachte 25 s nach
+
+Gesundheit: Kabel → WLAN → Tailscale
+Datei holen Bild machen Text erkennen Text + Bild
+.rm per SSH
+Cloud (rmapi)
+rmc → PNG
+PyMuPDF
+OCR
+VLM (Ollama)
+Nach rechts: alle Stufen nötig · nach unten (gestrichelt): Ersatz, einer reicht
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 6/35
+Wie man einen MCP baut, ganz ohne Fachsprache: Ein MCP ist wie eine
+Steckdosenleiste. Jede Steckdose ist ein Tool mit einem Namen, einer Beschreibung und
+festen Ein- und Ausgaben. Jeder Harness (Claude Code, Hermes, Cursor) kann
+einstecken, ohne zu wissen, was dahinter passiert. Mit FastMCP ist eine Steckdose nur
+eine Python-Funktion mit einer Markierung @mcp.tool darüber. Hinter jeder Steckdose
+liegt dann das Fließband aus dem Bild, und dort rufst du deine schon funktionierenden
+Skripte auf (rm_pull.py, arbeitsblatt.py und so weiter).
+Wie du dem Ziel näher kommst, in dieser Reihenfolge:
+1. Leitungen reparieren (ca. 1 Std.): Tailscale auf dem Tablet wieder starten und einen
+WLAN-Eintrag in die SSH-Conﬁg schreiben. Erst dann gibt es überhaupt etwas, auf
+das man ausweichen kann.
+2. Eine einzige Steckdose bauen: nur health plus read_page, und das nur mit „SSH
+→ rmc → OCR“. Dann in Claude Code und in Hermes testen. Wenn beide dieselbe
+Seite lesen, hast du den Beweis, dass es harness-unabhängig funktioniert.
+3. Erst danach die Ersatzwege nach unten ergänzen und die anderen drei
+Steckdosen dazubauen.
+Schritt 2 könntest du auch selbst tippen statt den Agenten machen zu lassen, denn das
+sind etwa 30 Zeilen Python. Wenn du willst, führe ich dich mit Fragen dahin, ohne dir
+Code vorzulegen.
+Eingefügter Text
+TXT
+das kam bei prior art raus
+Das Ergebnis bestätigt die Inventur und macht die Entscheidung einfacher. Es hat aber
+zwei Schwächen, die du kennen solltest.
+Was die Suche wirklich zeigt: Für alles Gewöhnliche, also Lesen, OCR, Suchen,
+Hochladen und Dateien verwalten, gibt es mit SamMorrowDrums/remarkable-mcp schon
+einen gepﬂegten MCP. Er war zuletzt heute aktiv, steht unter MIT-Lizenz und kann
+Paper Pro. Für dein Besonderes gibt es nichts: prüfen, ob Mathe-Zeile n aus n−1 folgt, und
+gezielt auf dieselbe Seite zurückschreiben. Damit trennt sich dein Vorhaben in zwei
+Teile:
+Allgemeine Tablet-Funktionen: Übernehmen statt bauen. Das sind etwa 80 %
+deiner 4 Kategorien.
+Dein Tutor-Kern: Den bleibst du selbst bauen, denn das ist PenEcho, und das ist der
+Teil, der dich von allen anderen unterscheidet.
+Die zwei Schwächen des Berichts:
+1. Der Grok-Worker schreibt bei SamMorrowDrums „nicht installiert“. Die Inventur
+davor hat ihn aber unter ~/.local/bin/remarkable-mcp gefunden, Version 2.1.0.
+Comparing the worker's claims against the local install
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 7/35
+Die beiden Agenten wussten nichts voneinander. Das ist harmlos, zeigt aber, dass
+du Ergebnisse von Agenten gegenprüfen musst.
+2. Ein Teil der Treffer ist mit „nur Grok-Webtreffer“ markiert, also nicht geprüft. Beim
+RemarkableSync-Ökosystem warnt der Bericht sogar selbst vor verwechselbaren
+Repos. Die Anki-Tools sind für deinen MCP ohnehin nicht relevant. Für deinen
+Gedächtnistrainer wolltest du die Karten außerdem selbst schreiben.
+Was das für deinen Plan heißt: Der eigene 5-Tool-MCP schrumpft von „alles neu
+bündeln“ auf „SamMorrowDrums einbinden und nur das ergänzen, was fehlt“. Ich
+würde vor jedem Bau einen 20-Minuten-Test machen:
+1. SamMorrowDrums in Claude Code und Hermes eintragen (er ist ja schon
+installiert) und dort eine Seite lesen und ein PDF hochladen.
+2. Notieren, was dabei konkret fehlt oder nervt.
+Danach gibt es nur zwei mögliche Ergebnisse:
+Fast alles geht: Dann hast du dein harness-unabhängiges Tablet-Interface schon.
+Was du selbst baust, ist nur ein kleiner zweiter MCP penecho für Mathe prüfen und
+zurückschreiben. Das Ausweichen über verschiedene Leitungen (Kabel, WLAN,
+Tailscale) wäre dann höchstens ein kleiner Wrapper, den man vielleicht sogar
+upstream einreichen kann.
+Wichtiges fehlt: Dann baust du den dünnen Wrapper wie geplant, aber mit
+SamMorrowDrums als einem der Ersatzwege statt drei eigener Schreibwege.
+Das Fließband-Modell aus der Zeichnung bleibt in beiden Fällen gleich. Nur die
+Kästchen darin sind dann meistens fremder, gepﬂegter Code statt deiner zwölf Repos.
+Genau dafür war die Prior-Art-Suche da, und sie hat dir gerade viele Stunden Bauen
+erspart.
+Wir sind im Voice Mode. Kannst du mir das erklären?
+Klar. Also, die Suche hat gezeigt: Für die normalen Tablet-Sachen gibt’s schon einen
+fertigen MCP. Der heißt SamMorrowDrums remarkable-mcp, und der liegt sogar schon
+auf deinem Mac. Lesen, OCR, Hochladen, Dateien verwalten, das kann der alles.
+Was es nirgends gibt, ist dein Mathe-Teil. Also prüfen, ob deine Rechnung stimmt, und
+auf deine Seite zurückschreiben. Das ist PenEcho, und das bleibt deins.
+Heißt für dich: Du musst nicht alles neu bauen. Ich würd erst mal zwanzig Minuten
+testen, ob der fertige MCP in Claude Code und Hermes läuft. Und dann schauen, was
+wirklich fehlt.
+Ja, aber es geht doch gar nicht primär um Mathe.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 8/35
+Stimmt, da hab ich zu eng gedacht. Dir geht’s ja um alles rund ums Tablet. Lernblätter
+drauf, Notizen zurücklesen, Dateien ordnen, und das aus jedem Harness heraus.
+Aber die Rechnung bleibt fast gleich. Das meiste davon kann der fertige MCP schon. Was
+der nicht hat, sind deine eigenen Sachen, also die Lernblätter mit Schreiblinien und dass
+er bei Kabel, WLAN und Tailscale selbst ausweicht. Genau das wäre dein kleiner Aufsatz
+obendrauf.
+Also kein Riesenbau, eher fertigen MCP nehmen und deine paar Extras dranhängen.
+Okay, die Anti-Gravity Session, was hat die bisher gemacht?
+Also, nach dem, was du mir reingegeben hast, waren das zwei Dinge. Zuerst die Inventur.
+Sie hat all deine Tablet-Skripte durchsucht und geschaut, was davon läuft, ohne Code zu
+schreiben oder am Tablet was zu ändern. Ergebnis: Das meiste läuft, ein paar sind kaputt,
+und am Tablet geht gerade nur das Kabel. WLAN und Tailscale sind offline.
+Danach kam die Suche, ob’s sowas schon gibt. Und da kam raus, dass der fertige MCP von
+SamMorrowDrums am besten passt. Gebaut hat sie noch nichts, die wartet auf dein
+Okay.
+Naja, okay, dann gebe ich dir jetzt etwas Kontext. Das waren zwei getrennte
+Sessions. Also die eine hat die Inventur gemacht und dann die andere, eine
+andere, die nichts von der Inventur weiß, hat diesen Prior Art Search gemacht.
+Ah, okay. Das erklärt auch, warum die zweite meinte, der SamMorrowDrums-MCP sei
+nicht installiert. Der liegt aber laut Inventur längst auf deinem Mac.
+Ich würd die beiden jetzt zusammenführen. Gib das Ergebnis der Suche der Inventur-
+Session, die kennt deine Skripte am besten. Und dann lass genau die den Test machen:
+fertigen MCP in Claude Code und Hermes einhängen und schauen, was fehlt.
+Mm, Jein, also es geht ja eben die, Mann, es geht um die HAI-
+Capabilities bezüglich der semantischen Ebene des Zeichnens.
+Ah, verstehe. Also nicht bloß Dateien rauf und runter, sondern dass der Agent versteht,
+was auf der Seite steht, und sinnvoll zurückzeichnet. Unterstreichen, Haken setzen, an
+die richtige Stelle schreiben.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 9/35
+Genau das hat keiner da draußen. Der fertige MCP malt höchstens Striche irgendwohin,
+der weiß nicht, was er da tut. Das wäre also dein eigentlicher Kern. Der fertige MCP
+übernimmt die Leitung zum Tablet, und deine semantische Schicht sitzt obendrauf.
+ähm, zu geben. Also der Standard MCP ist schön und gut, aber er bietet nicht
+die Funktionalität, die ich mir vorstellen kann und die ich auch teilweise über
+den Remarkable Agent implementiert habe. Also zum Beispiel, wie ich mir das
+vorstelle. Eine gewisse, also es gibt 4 Überkategorien von Tools, lesen,
+schreiben, was weiß ich. So,
+Und dann zum Beispiel bei Schreiben gibt es Subtools. Wie zum
+Beispiel Underline oder Umkreisen oder Abhaken. Also quasi
+gewisse speziﬁsche Toolcalls für gewisse Anforderungen, damit
+möglichst viel wiederverwendet wird von dem, was bisher gebaut
+wurde. Und so, du verstehst, worauf ich hinaus will?
+Ja, versteh ich. Du willst nicht nur sagen „schreib was aufs Tablet“, sondern Gesten.
+Unterstreichen, umkreisen, abhaken. So wie ein Lehrer mit dem Rotstift.
+Und das ﬁnd ich richtig. Genau das ist der Teil, den keiner hat. Der fertige MCP bringt die
+Datei hin und her, aber deine Schicht weiß, was auf der Seite steht und wo man drauf
+zeigt.
+Und das Gute ist, du hast davon schon was. Dein underline-Repo kann Unterstreichen
+und Haken, mit grünen Tests. Da würd ich anfangen. Ein Schreib-Tool mit genau diesen
+zwei Gesten, und Umkreisen kommt als drittes dazu.
+Ja, richtig. Ich möchte die Funktionalität, die
+über die verschiedenen Funktionen des Algebra-
+Agentenchaos gekommen ist, ähm, integrieren.
+Dann ergibt das richtig Sinn. Genau das ist ja der Teil, den es nirgends gibt. Und vieles
+davon hast du schon. Underline kann laut Inventur unterstreichen und abhaken, pur
+kann Text anhängen, und budget schreibt das sicher aufs Tablet...
+Aber halt nicht innerhalb dieses Algebra-Agenten, sondern in ein
+allumfassendes, personalisiertes MCP, ähm, für Harness
+agnostisch, also eben halt, dass es kein extra Agent ist, sondern
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 10/35
+dass die Funktionalität quasi gechunkt wird und über Toolcalling
+fähig gemacht wird, also quasi als Harness Add-on.
+Ja, macht total Sinn. Die Fähigkeiten raus aus dem Algebra-Agenten, rein in Werkzeuge,
+die jeder Agent benutzen kann. Dann ist dein Algebra-Tutor später nur noch ein Agent,
+der diese Werkzeuge aufruft.
+Und das Wichtigste dabei, glaub ich: Lesen und Schreiben müssen dieselbe Sprache
+sprechen. Wenn der Agent sagt „unterstreich Zeile drei“, muss er vorher beim Lesen
+bekommen haben, wo Zeile drei liegt. Also lesen liefert Zeilen mit Position, und
+unterstreichen, umkreisen, abhaken nehmen genau diese Zeile als Ziel. Dein underline-
+Repo macht das schon so, das zerlegt die Seite in Zeilen und plant dann die Geometrie.
+Das wäre mein Startpunkt.
+Ja, also ich werde das jetzt einfach dann, okay, also ich werde jetzt gleich dann
+wieder die Session öffnen und das geht vor allem um die Session, die dieses
+die Zusammenfassung der verschiedenen Toolcalls in einen quasi
+personalisierten MCP auf der Basis des funktionalen MCPs integriert. Ist das
+der richtige Weg?
+Ja, das ist der richtige Weg. Der fertige MCP übernimmt die Grundlagen, also
+Verbindung, Dateien und Hochladen, und deiner legt die Gesten obendrauf.
+Zwei Sachen würd ich der Session mitgeben. Erstens das Ergebnis der Prior-Art-Suche,
+damit sie weiß, dass der fertige MCP schon installiert ist. Und zweitens: erst eine Geste
+komplett durchziehen. Also Zeilen lesen und eine Zeile unterstreichen, getestet in zwei
+Harnesses. Erst wenn das sitzt, kommen umkreisen und abhaken dazu.
+Jein. Ähm, aber das wurde ja alles schon getestet. Das ist ja eben
+der Vorteil, den ich habe, indem ich 100 Stunden Algebra-Agent
+oder Remarkable Agent, Algebra Echo, Echo, Algebra Echo
+entwickelt habe. Die sind ja alle mehr oder weniger funktional.
+Stimmt, die Funktionen selbst laufen, die Tests waren ja fast alle grün. Neu ist nur die
+Hülle drumrum, also ob ein fremder Agent sie über den MCP richtig aufrufen kann. Das
+würd ich einmal kurz prüfen, nicht die Funktion an sich.
+Und bei SchlangebeißtinSchwanz ist ein Test rot, und zwar genau der, der sicherstellt,
+dass deine Schrift nicht überschrieben wird. Der muss grün sein, bevor das mit rein darf.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 11/35
+Ja, das ist nicht schwer.
+Nee, stimmt. Dann los. Nur eins würd ich nicht übernehmen: Bei
+SchlangebeißtinSchwanz war genau der Test rot, der sicherstellt, dass deine Schrift nie
+überschrieben wird. Den lieber erst ﬁxen oder weglassen.
+Okay, also gleich öffne ich wieder meinen Laptop und dann sehe
+ich da eine große Antwort von Enter Gravity, die den Schritt von
+dir gemacht hat, dieses mit dem ADP. Und da hat er festgestellt,
+ich muss am Tablet was klicken, das werde ich dann auch gleich
+machen.
+Und genau, dann werde ich dir die Antwort von dieser
+Building Session mitteilen und dann sehen wir weiter, okay?
+Okay, passt. Klick das am Tablet, und dann schick mir die Antwort. Dann schauen wir
+zusammen drauf.
+Gib in eigenen Worten noch einmal wieder, was
+ich am Ende des Tages für ein Produkt haben will.
+Also, du willst einen eigenen MCP fürs reMarkable. Den steckst du in jeden Agenten ein,
+egal ob Claude Code, Hermes oder Cursor, und der Agent kann dann mit deinem Tablet
+arbeiten wie ein Lehrer mit Rotstift.
+Gebaut ist er in Kategorien: lesen, schreiben, Dateien, erstellen. Und darunter liegen
+konkrete Werkzeuge, beim Schreiben zum Beispiel unterstreichen, umkreisen, abhaken.
+Die Bausteine dafür kommen aus deinen hundert Stunden Algebra-Agent, nur
+rausgelöst und wiederverwendbar. Die Grundlagen wie Verbindung und Hochladen
+übernimmt der fertige MCP. Und davor prüft er immer, ob das Tablet erreichbar ist, und
+weicht selbst aus, Kabel, WLAN oder Tailscale.
+Am Ende ist dein Algebra-Tutor dann kein eigenes Monster mehr, sondern nur ein
+Agent, der diese Werkzeuge benutzt. Und deine Lernblätter genauso.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 12/35
+Und ja, richtig. Und jetzt bezüglich ähm, des, ach Gott, Software-
+architekturellen Hintergrunds. Also, weil das verstehe ich, glaube
+ich, nur halbwegs. Fühlt sich für mich so an, als würde ich aus
+einem monolithischen Agenten quasi ein Plugin-basiertes System
+bauen. Ist das richtig? Oder
+Ja, genau so ist es. Vorher war alles in einem Agenten verbacken: das Denken, also was
+ist falsch an der Rechnung, und das Können, also wie male ich einen Kringel aufs Tablet.
+Jetzt trennst du das. Das Können wird zu Werkzeugen im MCP, und das Denken bleibt
+beim Agenten, egal welcher.
+Der Fachbegriff dafür ist ungefähr „Trennung von Logik und Fähigkeiten“. Oder
+einfacher: Der Agent ist der Lehrer, der MCP ist der Federmäppchen. Den Lehrer kannst
+du austauschen, das Federmäppchen bleibt.
+ja, ja, du redest zu sehr über das Produkt,
+rede in Softwaretheorie. Sprache.
+Okay. Du gehst vom Monolithen zu einer modularen, geschichteten Architektur. Das
+Grundprinzip heißt Separation of Concerns, also die Agenten-Logik wird von den
+Fähigkeiten getrennt.
+Der MCP ist dabei eine Facade: eine einheitliche Schnittstelle vor vielen Einzelteilen.
+Deine Ersatzwege, also Kabel, WLAN, Tailscale, das ist eine Chain of Responsibility.
+Jedes Glied versucht’s, und wenn’s scheitert, reicht es weiter. Und die alten Repos bindest
+du über Adapter ein, die ihre jeweilige Eigenart auf deine gemeinsame Schnittstelle
+übersetzen.
+Das Ganze nennt man oft Ports and Adapters, oder hexagonale Architektur. Der Kern
+kennt nur Schnittstellen, nie die konkrete Technik dahinter.
+Okay. Dann jetzt noch eine Frage. Sagen wir zum Beispiel die Funktion von
+Underline hatte gewisse Parameter ähm, die ich jetzt nicht aus dem Kopf
+kenne, aber das ist auch egal. Sagen wir, die hatte Parameter Position,
+Zeilenlänge und Zeilennummer. So, diese drei Parameter hatte diese Funktion.
+Es gibt die andere Funktion, zum Beispiel umkreisen, und die hat andere
+Parameter. Die hat zum Beispiel XY-Koordinaten. Ich nehme das jetzt einfach
+an. So, wie würde man diese verschiedenen Parameter, obwohl alles quasi
+ähnliche Funktionen sind, dann real implementieren? Würde man sich auf
+Standards einigen? Die überall vorherrschen? Würde man, ähm, ja, wie geht
+man davor?
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 13/35
+Ja, genau, man einigt sich auf ein gemeinsames Datenmodell. Das nennt man
+kanonisches Datenmodell. Bei dir wäre das zum Beispiel ein Objekt „Ziel“: eine Zeile mit
+ID und ihrem Rechteck auf der Seite, in einem festen Koordinatensystem.
+Und dann nehmen alle Werkzeuge nach außen nur dieses Ziel. Unterstreichen bekommt
+„Zeile drei“, umkreisen auch „Zeile drei“. Innen drin übersetzt jeder Adapter das in seine
+eigenen Parameter. Der Underline-Adapter rechnet daraus Position und Länge, der
+Kringel-Adapter rechnet daraus Mittelpunkt und Radius.
+Der Agent sieht also nie die alten, unterschiedlichen Parameter. Die bleiben hinter der
+Schnittstelle versteckt, und genau das ist der Witz an den Adaptern.
+Ähm, Kannst du das wiederholen?
+Klar, anders gesagt. Du legst eine gemeinsame Sprache fest, zum Beispiel „Zeile drei, mit
+ihrem Rechteck auf der Seite“. Jedes Werkzeug bekommt von außen nur diese Angabe.
+Und intern hat jedes Werkzeug einen kleinen Übersetzer. Der fürs Unterstreichen macht
+daraus Position und Länge. Der fürs Umkreisen macht daraus einen Mittelpunkt und
+einen Radius.
+Der Agent muss also nur eins können: auf eine Zeile zeigen. Wie gemalt wird, regelt der
+Übersetzer.
+Ja, okay, aber damit da ist der Sachverhalt zu einfach, ähm,
+zumindest von meinem Verständnis, zu einfach aufgezogen.
+Stimmt, eine Zeile reicht nicht. Mal willst du ein einzelnes Wort umkreisen, mal einen
+Bereich über drei Zeilen, mal einen Haken an einen freien Punkt setzen.
+Deshalb macht man daraus eine kleine Hierarchie. Seite, darin Blöcke, darin Zeilen,
+darin einzelne Zeichen oder Wörter, und als Notausgang ein freies Rechteck oder ein
+Punkt. Das Lesen liefert genau diesen Baum mit IDs. Jedes Werkzeug nimmt dann ein
+Ziel aus diesem Baum, egal auf welcher Ebene.
+Dazu kommen noch werkzeugeigene Parameter, die wirklich nur dieses Werkzeug
+braucht. Beim Unterstreichen zum Beispiel einfach oder doppelt, beim Haken die Farbe.
+Also: gemeinsames Ziel, plus ein paar eigene Extras.
+Die Realität ist ja wahrscheinlich komplexer.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 14/35
+Ja, ist sie. In echt willst du nicht nur Zeilen treffen, sondern auch ein einzelnes Wort, ein
+Zeichen, einen ganzen Block oder einen freien Punkt neben der Rechnung. Deshalb
+besteht das gemeinsame Modell eher aus einer Hierarchie: Seite, darin Blöcke, darin
+Zeilen, darin Tokens. Jedes Element hat eine ID und ein Rechteck. Und als Notausgang
+gibt’s noch freie Koordinaten.
+Ein Werkzeug nimmt dann ein Ziel aus dieser Hierarchie, plus ein paar eigene Stil-
+Parameter wie Farbe oder Dicke. Und der Adapter prüft, ob er mit dem Ziel umgehen
+kann. Ein Haken passt zum Beispiel an eine Zeile, aber nicht an eine ganze Seite.
+Das Schwierigste dabei ist das Lesen, nicht das Schreiben. Die Hierarchie muss nämlich
+erst mal jemand aus deiner Handschrift bauen, und genau daran bist du beim Tutor ja
+auch hängen geblieben.
+richtig. Okay. Ich habe
+Wie Frage ich den agent
+der Programmiert nach
+diesem Datenmodell
+Lass den Agenten das Datenmodell nicht erﬁnden, sondern aus deinem bestehenden
+Code herauslesen. Jedes deiner Repos hat schon ein eigenes kleines Modell (underline
+zerlegt die Seite in Zeilen, CherryPicking hat Ink, keepitsimple hat den
+StrokeBuilder). Der Agent soll diese vergleichen und daraus ein gemeinsames
+vorschlagen. Das ist zuerst ein Entwurf, noch kein Bau.
+Zum Reinkopieren:
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 15/35
+Aufgabe: Kanonisches Datenmodell für den reMarkable-MCP entwerfen. Noch
+kein MCP-Code.
+Kontext: Ich baue einen harness-agnostischen MCP, der auf
+SamMorrowDrums/remarkable-mcp aufsetzt (ist lokal installiert, v2.1.0) und meine
+eigenen Fähigkeiten als Tools anbietet: lesen, schreiben (Gesten: unterstreichen,
+umkreisen, abhaken, Text anhängen), Dateien, erstellen. Lesen und Schreiben
+müssen dieselbe Sprache sprechen. Was read_page liefert, muss jedes Schreib-Tool
+direkt als Ziel annehmen können.
+Schritt 1 – Bestand auslesen: Finde in diesen Repos die Datenstrukturen, die eine
+Seite, Striche, Zeilen oder Ziele beschreiben: underline (page.py, write.py), pur
+(rmpage.py), CherryPicking (ink.py), algebra-agent (rm_page.py), keepitsimple
+(live_mirror / StrokeBuilder), budget (device.py), sowie die Modelle in
+SamMorrowDrums (strokes.py, notebooks.py). Erstelle eine Tabelle mit diesen
+Spalten: Repo, Struktur, Felder, Koordinatensystem/Einheit, wer sie erzeugt, wer sie
+verbraucht.
+Schritt 2 – Gemeinsames Modell vorschlagen:
+Hierarchie: Seite → Block → Zeile → Token. Dazu ein freier Bereich (Rechteck
+oder Punkt) als Notausgang.
+Jedes Element hat eine ID und ein Rechteck. Lege ein Koordinatensystem fest
+(Paper-Pro-Geräteeinheiten oder Pixel) und begründe die Wahl.
+Sag, wie IDs stabil bleiben, wenn ich weiterschreibe und die Seite neu gelesen
+wird.
+Jedes Element bekommt eine Herkunft (welcher Leser hat es erzeugt: rmscene,
+OCR, VLM) und eine Konﬁdenz.
+Ein Schreib-Tool nimmt ziel (eine ID aus dem Baum oder einen freien
+Bereich) plus eigene Stil-Parameter (Farbe, Dicke, einfach/doppelt).
+Jeder Adapter erklärt, welche Zielebenen er unterstützt (z. B. Haken: Zeile ja,
+Seite nein), und lehnt alles andere mit einem klaren Fehler ab.
+Schritt 3 – Abbildung: Zeige pro bestehender Funktion (underline, pur, algebra-
+agent-Injektion), wie ihre heutigen Parameter aus dem neuen ziel berechnet
+werden.
+Lieferung: (1) Bestandstabelle, (2) das Modell als Pydantic-Klassen oder JSON-
+Schema, nur die Datei, (3) die Abbildungstabelle, (4) eine Liste offener Fragen, die ich
+entscheiden muss. Nichts bauen, nichts aufs Tablet schreiben.
+Prüfung: Nimm eine echte Seite, die underline in seinen Tests schon verwendet. Lies
+sie ins neue Modell ein, wähle Zeile 3 und berechne daraus die underline-Parameter.
+Das Ergebnis muss mit dem übereinstimmen, was underline heute selbst berechnet.
+Die Prüfung am Schluss ist der wichtigste Teil. Damit zeigt der Agent, dass das neue
+Modell deine funktionierenden 100 Stunden nicht kaputt macht, statt nur ein schönes
+Schema abzuliefern.
+Am meisten lernst du bei der Liste offener Fragen aus Lieferung (4). Dort entscheidest
+du selbst, statt dass der Agent stillschweigend für dich entscheidet.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 16/35
+aber woher weißt du dass ein Datenmodell gut ist
+also wie geht ein ingeneur vor um dein Modell bezüglich dieser Sachen zu
+deﬁnieren
+wie macht man sowas aus der Theorie heraus
+und tbh genau das war das problem beim jedem Algebra agent
+die DSA einer page -> vererbat an Model einen Block -> vererbt an einen Zeile
+-> vererbt auf eine Wort -> auf ein Zeichen
+Ein Datenmodell ist gut, wenn die Fragen, die du an die Seite stellst, damit einfach zu
+beantworten sind. Ob es elegant aussieht, spielt keine Rolle. Und deine Beschreibung
+zeigt ziemlich genau, warum es bei den Algebra-Agenten gehakt hat.
+Was beim Algebra-Agenten falsch war
+Du beschreibst eine Kette, in der eine Seite an einen Block vererbt, der an eine Zeile, die
+an ein Wort, das an ein Zeichen. Darin stecken zwei Fehler.
+1. Es ist keine Vererbung, sondern ein Enthalten. Vererbung bedeutet „ist eine Art von“:
+Ein Haken ist ein Schreibbefehl. Eine Zeile ist aber keine Art von Seite, sie liegt in einer
+Seite. Das heißt Komposition. Wenn man beides verwechselt, erbt jede Ebene
+Eigenschaften, die nicht zu ihr passen, und alles hängt mit allem zusammen.
+2. Mathe ist kein Baum aus Zeilen und Wörtern. Das Schema Seite → Block → Zeile →
+Wort → Zeichen stammt aus dem Text-OCR. Text läuft in eine Richtung, von links nach
+rechts. Mathe ist dagegen zweidimensional:
+Ein Exponent, ein Bruch oder eine Wurzel passen nicht sauber in „Zeile → Zeichen“.
+Darum ist dir die Darstellung mehrzeiliger Rechnungen jedes Mal zerbrochen. Das
+Problem lag nicht in der Umsetzung, sondern in einem Modell, das die Wirklichkeit nicht
+abbilden kann.
+Wie ein Ingenieur ein Modell herleitet
+Schritt 1: Mit den Fragen anfangen, nicht mit der Struktur. Schreib alle Operationen
+auf, die das Modell können muss, zum Beispiel:
+„Unterstreich Zeile 3.“
+„Folgt Zeile 4 aus Zeile 3?“
+„Kringel das x im Exponenten ein.“
+„Setz einen Haken rechts neben die Rechnung.“
+„Was hat sich seit dem letzten Lesen geändert?“
+Das Modell ist dann gut, wenn jede dieser Fragen ohne Umwege beantwortbar ist.
+Weighing stroke facts against layered groupings for math
+
+x² + 3      ← "²" liegt höher als die Zeile: gehört es zur Zeile?
+─────  = 7  ← Bruchstrich über zwei "Zeilen": ist das eine Zeile oder zwei?
+2
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 17/35
+Schritt 2: Fakten von Deutungen trennen. Auf dem Tablet gibt es genau eine Wahrheit,
+nämlich die Striche. Jeder Strich hat Punkte, eine Zeit und eine ID. „Zeile“, „Wort“ und
+„Exponent“ sind Deutungen. Sie können falsch sein und sich ändern. Deshalb gilt:
+Unten liegen die Striche, unveränderlich.
+Darüber liegen Gruppen. Jede Gruppe ist nur eine Liste von Strich-IDs, mit
+Herkunft und Konﬁdenz.
+Damit löst sich auch das Problem mit stabilen IDs: Eine Zeile ist „die Striche 14 bis 22“.
+Wenn du weiterschreibst, kommen neue Striche dazu, aber die alten behalten ihre IDs.
+Schritt 3: Mehrere Sichten statt eines einzigen Baums. Auf dieselben Striche können
+verschiedene Sichten zeigen:
+eine Layout-Sicht (Zeilen und Blöcke), die unterstreichen und abhaken brauchen,
+eine Mathe-Sicht (was ist Exponent, was ist Bruch), die der Tutor braucht.
+Ein Strich darf dabei in mehreren Gruppen vorkommen. Formal ist das ein Graph, kein
+Baum.
+Schritt 4: Mit schwierigen kleinen Beispielen prüfen. Nimm 4–5 Fälle auf Papier: einen
+Exponenten, einen Bruch, eine durchgestrichene Zeile, einen Pfeil und eine Randnotiz.
+Wenn das Modell einen davon nur mit einem Sonderfall-Hack darstellen kann, ist es
+falsch, und zwar bevor du eine Zeile Code geschrieben hast.
+Woher die Theorie kommt
+Das musst du nicht neu erﬁnden:
+InkML (ein W3C-Standard für digitale Tinte) beschreibt genau dieses Muster:
+trace sind die Striche, traceGroup sind die Gruppen, die auf die Striche
+verweisen.
+Symbol Layout Tree kommt aus der Forschung zur Erkennung handschriftlicher
+Mathe (CROHME-Wettbewerb, Arbeiten von Richard Zanibbi). Dort wird Mathe als
+Symbole mit räumlichen Beziehungen beschrieben, also „rechts daneben“,
+„hochgestellt“, „über/unter dem Bruchstrich“, und nicht als Zeilen.
+Beides wäre auch gutes Material für den „wissenschaftlicheren“ Weg, den du dir
+wünschst. Du liest erst die Theorie und baust dann.
+Übung für dich, auf Papier
+Bevor du den Agenten fragst, schreib x² + 3 = 7 und darunter x² = 4. Nummeriere
+jeden Strich (1, 2, 3 …). Dann beantworte:
+1. Welche Strich-Nummern bilden „Zeile 1“?
+2. Zu welcher Gruppe gehört das „²“, und wie drückst du aus, dass es hochgestellt ist?
+3. Wenn der Agent „das ² in Zeile 2 einkreisen“ soll: Was genau muss er dafür wissen?
+Wenn du das auf einem Blatt sauber hinbekommst, hast du dein Datenmodell
+verstanden. Dann ergänzt du im Prompt für den Agenten Schritt 2 um diese Regel:
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 18/35
+„Striche sind die einzigen Fakten, alle Gruppen verweisen auf Strich-IDs, mehrere
+Sichten erlaubt.“
+aber es geht nicht nur um mathe
+sondern auch "graphen"
+Koodinaten systeeme
+skizzen
+Genau deshalb gilt die Regel „Striche sind die Fakten, alles andere sind Deutungen“ erst
+recht. Graphen, Koordinatensysteme und Skizzen lassen sich noch weniger in „Zeile →
+Wort → Zeichen“ pressen als Mathe. Das Modell bekommt dadurch einen gemeinsamen
+kleinen Kern und eigene Erweiterungen pro Inhaltsart:
+Was das konkret bedeutet:
+Der Kern bleibt klein: Striche, Regionen, Gruppen, Rechteck, ID. Er weiß nichts von
+Mathe oder Graphen.
+Jede Inhaltsart ist ein Plugin: Sie bringt ihr eigenes Teilmodell mit. Kommt später
+„Tabelle“ dazu, schreibst du ein neues Plugin und lässt den Kern unverändert. In der
+Theorie heißt das Open/Closed-Prinzip: offen für Erweiterung, geschlossen für
+Änderung.
+Ziele werden reicher: Beim Koordinatensystem kann ein Ziel lauten „Punkt (2, 3) im
+Plot“. Das Plugin rechnet das in Seitenkoordinaten um, und der Haken landet an der
+richtigen Stelle. Bei einem Graphen heißt das Ziel „Knoten B“ oder „Kante A→B“.
+Nicht alles braucht Bedeutung. Bei einer Skizze reicht oft „diese Region“. Dann gibt
+es eben nur Umkreisen oder eine Randnotiz. Das ist ein bewusster Verzicht und
+kein Mangel.
+Der wichtigste Hebel: Das Schwerste ist zu erkennen, welche Region was ist. Bei deinen
+Lernblättern musst du das aber gar nicht erkennen, denn deine Agenten erstellen die
+Blätter. Sie wissen also schon beim Erzeugen, dass oben rechts das Antwortfeld für
+Aufgabe 3 ist und dass es ein Koordinatensystem mit Achsen von −5 bis 5 enthält. Das
+schreibst du beim Erstellen als Metadaten mit, und beim Lesen muss niemand raten.
+create_document liefert dann die Regionen, und read_page füllt sie nur noch mit
+Sorting page regions into text, math, graphs and sketches
+
+Striche (Fakten, mit ID)
+│
+Regionen  ── jede mit Typ: Text | Mathe | Graph | Koordinatensystem | Skizze
+│
+Typ-eigene Sicht (verweist auf Strich-IDs):
+Text              → Zeilen, Wörter
+Mathe             → Symbole + räumliche Beziehungen (hoch, Bruch, …)
+Graph             → Knoten, Kanten, Beschriftungen
+Koordinatensystem → Achsen, Skala, Kurven + Umrechnung Seite ↔  Plot
+Skizze            → nur Region + Striche + evtl. VLM-Beschreibung
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 19/35
+Strichen. Bei freien Notizen bleibt die Erkennung schwer. Bei deinen eigenen Blättern
+fällt sie fast weg.
+Reihenfolge, damit du nicht wieder alles auf einmal willst:
+1. Kern plus Text-Plugin, weil das für unterstreichen und abhaken reicht.
+2. Mathe-Plugin für den Tutor.
+3. Koordinatensystem und Graph, zuerst nur für Blätter, die du selbst erstellt hast.
+4. Skizze bleibt „Region + VLM“.
+Für den Prompt an den Agenten ergänzt du Schritt 2 so:
+Modell = kleiner Kern (Striche, Regionen mit Typ, Gruppen aus Strich-IDs) + ein
+Plugin pro Inhaltsart (Text, Mathe, Graph, Koordinatensystem, Skizze) mit eigenem
+Teilmodell. Selbst erstellte Blätter tragen ihre Regionen als Metadaten mit. Zeige an je
+einem Beispiel pro Inhaltsart, wie ein Ziel aussieht und welche Schreib-Gesten erlaubt
+sind.
+Die Papierübung gilt hier genauso. Zeichne ein kleines Koordinatensystem mit einem
+Punkt und einen Graphen mit drei Knoten. Überleg dir dann, was der Agent wissen
+muss, um „Punkt (2, 3) abhaken“ und „Kante A→B einkreisen“ zu können.
+ja aber wir haben doch schon 800 seiten vom Tablet
+ich will nicht erneut "valideren"
+das hat schonmal zu nichts geführt
+da habe ich kalibrierungs blatt nach kalibrierungs blatt gemcht
+es wurde trotzdem nie "ﬁnal" fertig
+Neue Kalibrierungsblätter brauchst du dafür nicht. Ganz ohne Prüfung würde ich es aber
+auch nicht machen. Hier werden gerade zwei Dinge vermischt.
+Kalibrierung und Modellprüfung sind verschiedene Aufgaben.
+Kalibrierung fragt, wie gut die Erkennung ist. Das ist eine Kurve, die sich der 100 %
+nur annähert und sie nie erreicht. Ohne feste Schwelle bleibt sie deshalb für immer
+„fast fertig“. Darum hast du Blatt nach Blatt gemacht.
+Modellprüfung fragt, ob die Struktur einen Fall überhaupt darstellen kann. Darauf
+gibt es nur ja oder nein. Die Frage lautet zum Beispiel nicht „wird das ² richtig
+erkannt?“, sondern „gibt es im Modell einen Platz für ein hochgestelltes Zeichen?“.
+Das prüfst du in einer Stunde, und danach ist es erledigt.
+Genau dafür ist die Trennung zwischen Fakten und Deutungen gut. Das Modell muss
+nicht auf perfekte Erkennung warten. Eine falsche Deutung mit niedriger Konﬁdenz ist
+gültige Daten, und die Werkzeuge funktionieren trotzdem. Die Erkennung kann später
+besser werden, ohne dass sich das Modell ändern muss.
+Deine 800 Seiten sind der Testsatz, du musst also nichts neu machen.
+Deciding a done criterion as a number
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 20/35
+1. Lass den Agenten aus den 800 Seiten 20 Stück ziehen, die die Vielfalt abdecken:
+Text, Mathe, Graph, Koordinatensystem, Skizze, Durchgestrichenes.
+2. Diese 20 Seiten einfrieren. Sie kommen nie wieder dazu oder raus.
+3. Die Fertig-Regel legst du jetzt fest, nicht später: Jede der 20 Seiten lässt sich ohne
+Sonderfall ins Modell überführen, und für jede Inhaltsart klappt eine Geste.
+Erkennungsgenauigkeit zählt dabei nicht.
+4. Wenn das erfüllt ist, ist das Modell fertig. Verbesserungen an der Erkennung sind
+danach ein eigenes, späteres Projekt mit eigener Schwelle.
+Dass es nie fertig wurde, lag nicht am Validieren. Es lag daran, dass niemand vorher
+festgelegt hat, wann es reicht. Das ist das Muster, das du selbst bei dir beschreibst:
+weiteroptimieren, bevor das Letzte abgeschlossen ist. Mit einer festen Liste und einer
+Ja/Nein-Regel hat das keinen Platz mehr.
+Für den Prompt an den Agenten:
+Keine neuen Testseiten. Wähle aus meinen vorhandenen Tablet-Seiten 20 aus, die alle
+Inhaltsarten abdecken, und friere die Liste ein. Fertig ist das Modell, wenn alle 20
+ohne Sonderfall darstellbar sind und pro Inhaltsart eine Geste funktioniert.
+Erkennungsqualität ist kein Kriterium.
+was macht er hier:
+canonical_model.py liegt als einzelne Datei in atlas und hat alle
+Prüfungen auf den echten underline-Seiten (
+exact_match:
+True, ID-Stabilität und Capability-Rejects) bestanden; das 
+composer-2.5-Review läuft noch kurz im Hintergrund, danach
+zeige ich dir direkt alle Tabellen, das Modell, die
+Prüfungsergebnisse und die offenen Fragen.
+Reviewing canonical_model.py against the latest guidance.
+Kurz gesagt: Er hat den Entwurf gemacht, um den du ihn gebeten hast, und die Probe am
+Ende bestanden.
+Was er gemacht hat:
+canonical_model.py ist das gemeinsame Datenmodell als eine Datei,
+wahrscheinlich Pydantic-Klassen. Das ist erlaubt, denn „Modell als Datei, kein
+MCP-Code“ stand so im Prompt.
+exact_match: True bedeutet: Er hat echte Seiten aus den underline-Tests ins neue
+Modell eingelesen, daraus die underline-Parameter berechnet, und es kam genau
+das heraus, was underline heute selbst berechnet. Das neue Modell macht also das
+Bestehende nicht kaputt.
+ID-Stabilität heißt: Er hat geprüft, dass eine Zeile nach erneutem Lesen dieselbe ID
+behält.
+Capability-Rejects heißt: Er hat getestet, dass ein Werkzeug ein unpassendes Ziel
+ablehnt, zum Beispiel einen Haken auf eine ganze Seite.
+composer-2.5-Review heißt: Ein zweites Modell liest gerade seinen Entwurf gegen,
+bevor er dir alles zeigt.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 21/35
+Worauf du achten musst, wenn die Antwort kommt:
+1. Er kennt vermutlich nur den ersten Prompt. Die Punkte aus unserem Gespräch
+danach hat er wahrscheinlich nicht: Striche als einzige Fakten, Regionen mit Typ,
+ein Plugin pro Inhaltsart, selbst erstellte Blätter mit Metadaten, 20 eingefrorene
+Seiten. Dann ist sein Modell eher das zeilenbasierte, an dem es früher gescheitert
+ist.
+2. Die Probe lief nur an Text-Zeilen. underline-Seiten sind der einfachste Fall. Über
+Mathe, Graphen oder Koordinatensysteme sagt exact_match noch nichts.
+Wenn er fertig ist, schau zuerst auf genau eine Sache: Verweisen Zeilen und Gruppen
+auf Strich-IDs, oder sind sie selbst die Grunddaten? Ist Ersteres der Fall, ist das
+Fundament richtig. Ist Letzteres der Fall, schick ihm die Ergänzungen von eben
+hinterher, bevor er weiterbaut.
+canonical_model.py woher kommt das 
+oder ist das neu?
+Die Datei ist neu, der Agent hat sie gerade selbst angelegt. Du hattest ihn im Prompt
+darum gebeten. Unter „Lieferung“ stand: „(2) das Modell als Pydantic-Klassen oder
+JSON-Schema, nur die Datei“. Der Name kommt von der Überschrift „Kanonisches
+Datenmodell“.
+Laut der Inventur von vorhin lagen in atlas noch keine ausführbaren Dateien, nur
+Dokumentation. Es gibt also keine ältere canonical_model.py, die er überschrieben
+haben könnte.
+Selbst nachsehen konnte ich das nicht, weil dein Mac gerade nicht mit dieser
+Unterhaltung verbunden ist. Du kannst es mit git status in atlas prüfen: Die Datei
+sollte als neu und noch nicht committet auftauchen.
+Hat ein Tool verwendetFehlgeschlagen
+
+Eingefügter Text
+TXT
+bereit für viel text
+bitte nimm rücksicht auf meine aufmerksamkeit beim erklären:
+Das ist ein gutes Ergebnis. Ich gehe es in drei Teilen durch: was gut ist, was fehlt, und die
+offenen Fragen mit meiner Empfehlung.
+1. Was gut ist
+Das Fundament stimmt. Eine Zeile ist bei ihm eine Gruppe von Strichen, und ihre ID
+kommt vom ersten Strich, nicht von ihrer Position. Wenn du weiterschreibst, bleiben die
+Prüfung der Strichreferenzen in den Zeilenblöcken
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 22/35
+IDs stabil, und das hat er sogar getestet. Genau das war die Frage von vorhin.
+Er hat ein echtes Problem gefunden. Deine Repos rechnen in vier verschiedenen
+Koordinatensystemen:
+Pixel ab links (underline, CherryPicking)
+Pixel mit der Mitte als Nullpunkt (pur beim Schreiben)
+Stift-Rohwerte bis 11180 (keepitsimple, Injektion)
+0 bis 1, normiert (SamMorrowDrums)
+Er hat sich für ein System entschieden (Pixel ab links, Überstand am Rand erlaubt) und
+gut begründet. Das ist vermutlich ein Teil des früheren Chaos: Jedes Repo hat anders
+gerechnet.
+Eine Warnung steckt fast versteckt in der Tabelle: SamMorrowDrums geht
+standardmäßig von der Seitengröße des reMarkable 2 aus (1404 × 1872), nicht von der
+des Paper Pro. Wer den unverändert nutzt, zeichnet an falsche Stellen. Gut, dass das jetzt
+bekannt ist.
+Die Probe ist bestanden, sogar auf einer gescrollten Seite mit Tinte über den Rand
+hinaus.
+2. Was fehlt
+Er hat nur den ersten Prompt umgesetzt. Drei Punkte aus unserem Gespräch fehlen:
+1. Die Blocktypen sind falsch geschnitten. Er unterscheidet woher etwas kommt
+(Handschrift, getippt, PDF). Du brauchst aber, was es ist: Text, Mathe, Graph,
+Koordinatensystem, Skizze.
+2. Es ist wieder ein strenger Baum: Seite → Block → Zeile → Token. Das ist genau das
+Schema, das bei Mathe zerbricht, etwa beim Exponenten oder beim Bruch.
+3. Getestet wurde nur an underline-Seiten, also an Text-Zeilen, dem einfachsten Fall.
+Das ist kein Grund, alles neu zu machen. Der Kern bleibt. Es kommt eine Schicht dazu.
+3. Die offenen Fragen, mit meiner Empfehlung
+1. Ein Block pro Seite oder mehrere?
+→ Einer. Mehrere Blöcke sollen später aus deinen Blatt-Metadaten kommen, nicht aus
+geratenen Lücken.
+2. Tokens schon geometrisch bilden?
+→ Nein, jetzt noch nicht. Lücken zwischen Strichen funktionieren bei Text, bei Mathe
+aber nicht (x² ist kein Wort mit Lücke). Das gehört später ins Mathe-Plugin.
+3. Doppelt und gestrichelt unterstreichen?
+→ Erst mal raus aus dem Modell. Nur einfache Linien. Was niemand braucht, muss
+niemand pﬂegen.
+4. pur kann nur einen Textblock pro Seite.
+→ Ablehnen, mit klarer Fehlermeldung. Wird der Text stillschweigend woanders
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 23/35
+angehängt, steht er dort, wo ihn niemand erwartet.
+5. Live-Injektion bei Farbe oder Scrollen?
+→ Ja, auf den Dateiweg ausweichen. Dazu kommt etwas Wichtigeres: Bei der Injektion
+sehen Agent-Striche für das Tablet aus wie deine Striche. Genau so kann der Tutor „sich
+selbst lesen“, und das ist der Test, der rot war. Der Dateiweg sollte deshalb der Standard
+sein, die Injektion nur auf ausdrücklichen Wunsch.
+6. Letzte gelesene Seite merken?
+→ Ja, aber auf der Festplatte, nicht nur im Speicher. Jede Agent-Session startet den
+MCP neu, und ein Cache im Speicher wäre danach weg.
+7. WLAN: Das liegt bei dir, am Tablet.
+Was du ihm als Nächstes schicken kannst
+Gute Arbeit, der Kern bleibt. Antworten: 1 einer, 2 nein, 3 raus, 4 ablehnen, 5 ja +
+Dateiweg als Standard, Injektion nur explizit, 6 ja, auf Disk.
+Ergänzung: Füge eine Schicht Region mit Inhaltstyp hinzu (Text, Mathe, Graph,
+Koordinatensystem, Skizze). Regionen verweisen nur auf Strich-IDs, ein Strich darf in
+mehreren Gruppen sein. Bei selbst erstellten Blättern kommen Regionen aus
+Metadaten. Nur das Text-Plugin wird jetzt ausgebaut, die anderen bekommen nur
+ihren Platz im Modell.
+Prüfung: 20 vorhandene Seiten mit allen Inhaltsarten auswählen und einfrieren.
+Fertig, wenn alle ohne Sonderfall darstellbar sind. Erkennungsqualität zählt nicht.
+Damit wird das Modell an einem festen Punkt fertig und nicht wieder zum
+Kalibrierungs-Loop.
+ich bin eherlich ohne dich könnte ich das nicht
+das ist engeeneering weit über meinem Verständnis
+kannst du mir das visulieren
+Kurz zu „ohne dich könnte ich das nicht“: Den Code und die Fachbegriffe hast du nicht
+selbst geschrieben, das stimmt. Die entscheidenden Weichen hast aber du gestellt:
+Gesten statt bloßer Dateien, harness-unabhängig, Wiederverwenden statt Neubauen.
+Und die Frage „Woher weißt du, dass ein Datenmodell gut ist?“ ist eine echte
+Ingenieursfrage. Das Verständnis für die Schichten darunter kann man lernen, und das
+Bild unten ist der Anfang davon.
+Hier ist das ganze System als eine Zeichnung:
+Layout des Diagramms wird festgelegt
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 24/35
+So liest du die Zeichnung, Schicht für Schicht von oben nach unten:
+Agent: Er denkt nur, zum Beispiel „Zeile 3 ist falsch“. Wie man auf ein Tablet malt,
+weiß er nicht.
+Werkzeuge: Das sind deine Gesten. Jede hat innen einen eigenen Übersetzer, der
+alte Code aus underline, pur usw.
+Ziel: Das ist die gemeinsame Sprache. Alle Werkzeuge nehmen dasselbe Format an.
+Diesen Teil hat der Agent heute gebaut.
+Datenmodell: Die Pfeile darin bedeuten „besteht aus“. Eine Region besteht aus
+Zeilen, eine Zeile besteht aus Strichen. Nur die Striche sind wirklich so auf dem
+Tablet. Alles darüber ist Deutung.
+Tablet: Dort landet am Ende der Strich, in einem Koordinatensystem statt vier.
+Die gestrichelte Schicht ganz oben im Modell ist das, was als Nächstes fehlt. Mehr musst
+du dir heute davon nicht merken.
+Agent, egal welcher
+Unterstreichen Abhaken Text anhängen
+Ziel: eine ID + Stil
+z. B. „Zeile 3, rot“
+Datenmodell (canonical_model.py)
+Regionen: Text · Mathe · Graph · Skizze
+Zeilen und Tokens
+Striche – die einzigen Fakten
+Tablet (.rm-Datei)
+existiert schon kommt noch dazu
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 25/35
+Eingefügter Text
+TXT
+visuliere
+ich habe große probleme mit solchen Objetken
+mach es greifbar für mich
+aber nicht simplizierft sondern
+näher an mir und meinem Problem
+Probier diese vier Dinge in der Reihenfolge aus. Jedes zeigt dir eine echte Eigenschaft
+des Codes:
+Dachte 34 s nach
+
+x ²  + 3 = 7
+x ²  = 4
+x = 2
+CanonicalPage id=page_76205fc141 · 1620×2160
+paper_px · strokes[21]
+Block kind=handwriting
+Line 0 line_43f047104f
+tokens: [ ] · stroke_ids 1:12…1:19
+Line 1 line_a5ea98cd17
+tokens: [ ] · stroke_ids 1:20…1:32
+Line 2 line_217e00b4ba
+tokens: [ ] · stroke_ids 1:33…1:38
+level="line"
+id="line_217e00b4ba"
+index=2   ← nur Anzeige
+anchor_stroke_id="1:33"   ← ID kommt daher
+stroke_ids=["1:33" … "1:38"]
+bbox=[150, 1000, 560, 1120]
+text="x = 2"
+tokens=[]
+Geste
+unterstreichen
+Ziel
+Zeile 3 (line_217e00b4ba)
+Ausführen Weiterschreiben
+Wähle Geste und Ziel, dann „Ausführen“.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 26/35
+1. Zeile 3 unterstreichen. Das ist der normale Weg: Auftrag, dann resolve, dann
+Prüfung, dann Adapter. Achte darauf, dass index nur zur Anzeige da ist. Die ID
+kommt vom ersten Strich 1:33.
+2. Die ganze Seite unterstreichen. Dann kommt die echte Fehlermeldung aus dem
+Code. Das Modell lehnt ab, bevor etwas aufs Tablet kommt.
+3. „Weiterschreiben“, dann nochmal Zeile 3. Die alten IDs bleiben gleich. Das ist die
+ID-Stabilität aus dem Prüﬂauf.
+4. „Das ² in Zeile 1“ wählen. Dann sieht man dein altes Problem: tokens ist leer, das ²
+gibt es im Modell nicht. Ein Exponent ist im heutigen Modell einfach Teil der Zeile.
+Der Widget zeigt außerdem einen Befund, der in der Zusammenfassung des Agenten
+nicht stand: Umkreisen steht zwar in den Capabilities, aber es gibt keine Funktion
+map_to_circle_params. Das Modell erlaubt die Geste, aber noch kein Code führt sie
+aus.
+Die Seite selbst ist ein Beispiel. Zeilen-IDs, Seiten-ID und Strich-Anker habe ich aus dem
+echten Prüﬂauf übernommen, die Rechnung ist erfunden.
+wow ist das toll!
+Fragen
+was ist hierbei die Klasse
+was ist methode
+was ist hierbei das Attribut
+und wie wird aus Block Zeile?
+wie wird aus Line -> OCR -> Inhalt ?
+wie wird aus Mathe x^2 dann latex?
+1. Klasse, Attribut, Methode
+Am Beispiel deiner Zeile 3:
+Klasse ist der Bauplan: class Line(BaseModel) sagt, wie jede Zeile aussieht.
+Objekt (oder Instanz) ist eine konkrete Zeile nach diesem Bauplan, zum Beispiel
+line_217e00b4ba mit dem Text „x = 2“.
+Attribute sind die Felder, die jedes Objekt hat: id, index, bbox, stroke_ids,
+text, tokens. Das ist das, was du im Widget unter „Detail“ gesehen hast.
+Methoden sind Funktionen, die zu einer Klasse gehören und mit ihren Daten
+arbeiten: page.resolve(target), page.all_lines(), bbox.iou(andere_bbox).
+Zwei Feinheiten aus deiner Datei:
+bbox.width sieht aus wie ein Attribut, wird aber jedes Mal ausgerechnet (
+x1 -
+x0). Das heißt Property.
+from_underline_page() und map_to_underline_params() sind keine Methoden.
+Sie stehen frei in der Datei, gehören zu keiner Klasse und heißen deshalb einfach
+Funktionen.
+Erklärung der Grundbegriffe mit Beispielen aus seiner Datei
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 27/35
+2. Wie wird aus einem Block eine Zeile?
+In dieser Datei läuft es umgekehrt, nämlich von unten nach oben:
+1. Striche → Zeilen: Das macht gar nicht diese Datei, sondern dein underline-Repo
+(page.read_page). Es gruppiert Striche nach ihrer Höhe auf der Seite. Die fertigen
+Zeilen kommen hier schon an.
+2. Striche zu Zeilen zuordnen (Zeilen 621–642): Jeder Strich kommt in die Zeile,
+deren Rechteck ihn umschließt. Passt keine, kommt er in die Zeile mit dem
+nächsten Mittelpunkt.
+3. Zeilen → Block: Danach wird ein Rechteck um alle Zeilen gelegt. Das ist der Block.
+In Schritt 2 landet dein ² einfach als ein Strich unter vielen in Zeile 1.
+3. Wie wird aus einer Zeile per OCR Inhalt?
+Auch das passiert noch nicht in dieser Datei. Line.text wird nur aus underline
+übernommen. Das Modell hat aber schon den Platz dafür:
+provenance.text_source="ocr" und text_confidence. Der fehlende Ablauf wäre:
+Zeilen-Rechteck → Bildausschnitt aus dem gerenderten PNG → OCR oder VLM (glm-ocr,
+qwen2.5vl) → Text in Line.text, Herkunft in provenance
+Das wäre ein Lese-Adapter, das Gegenstück zu den Schreib-Adaptern. Den hat noch
+niemand geschrieben.
+4. Wie wird aus x² LaTeX?
+Bei dir macht das MinimalreMarkableOCRPipeline/ocr/formula.py. TexTeller ist ein
+Modell, das ein Bild bekommt und direkt LaTeX ausgibt, also x^{2}+3=7. Es erkennt das
+² daran, dass es kleiner ist und höher sitzt.
+Hier liegt der Kern deines alten Problems: TexTeller liefert einen Text, aber keine
+Zuordnung zurück zu den Strichen. Du weißt danach, dass in der Zeile ^{2} steht. Du
+weißt aber nicht mehr, welche Striche das ² sind. Ohne diese Verbindung kann kein
+Werkzeug das ² einkreisen.
+Für dieses Problem gibt es zwei Lösungen:
+ein Erkennungsmodell, das pro Symbol auch ein Rechteck mitliefert, oder
+Striche zuerst selbst zu Symbolen gruppieren und dann jedes Symbol einzeln
+erkennen lassen. Das ist der Symbol-Layout-Ansatz von vorhin.
+Kontrollfrage für dich, auf Papier: Wenn ein Token für das ² entstehen soll, welche
+Attribute aus der Klasse Token muss der Lese-Adapter dann mindestens befüllen,
+damit „das ² einkreisen“ funktioniert? Schau in die Datei, Zeilen 201–209.
+es muss bis auf char mit positions level gehen
+der code hat sich gändert...
+aber ja
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 28/35
+okay ich denke wir haben jetzt genug "theorie"
+hinter objekten und so
+auch von Kontext window her
+das gemini Neon
+jetzt einen swarm von composer agents das pgrammieren lässt
+und dass es dann eingebunden und getestet wird
+weil ansosten sitzen wir hier und theoretisieren?
+oder bin ich wieder zu undgedulgi
+Punkt 3
+ist wichtig
+punkt 4 nicht ganz so
+Nein, das ist nicht zu ungeduldig. Jetzt zu bauen ist richtig: Das Modell steht, es hat die
+Prüfung auf echten Seiten bestanden, und noch mehr Theorie würde nichts klären. Ein
+Punkt verdient aber Vorsicht. Ein Schwarm ist genau dein bekanntes Risiko: Die
+Grokbot-Gruppe beim Tutor ist an parallelen Agenten ohne gemeinsamen Vertrag
+gescheitert. Parallel arbeiten geht nur, wenn jeder Agent eine eigene, unabhängige
+Aufgabe hat und niemand den Vertrag ändern darf. Der Vertrag ist
+canonical_model.py.
+Zum Char-Level: Richtig, für das ² braucht es Tokens bis auf Zeichenebene mit Position
+und Strich-IDs. Das ist aber genau Punkt 4, und den stellst du bewusst zurück.
+Zum Reinkopieren für Gemini:
+Abwägen, ob Schwarm-Agenten parallel sicher genug sind
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 29/35
+Rolle: Du orchestrierst maximal 3 Composer-Worker. Du selbst schreibst keinen
+Feature-Code. Du verteilst, prüfst und integrierst.
+Vertrag:atlas/canonical_model.py ist eingefroren. Nur du darfst ihn ändern, und
+nur nach meinem Okay. Braucht ein Worker eine Änderung, meldet er sie an dich, statt
+sie selbst zu machen.
+Aufgaben (unabhängig, je ein Worker, je eigener Git-Worktree):
+1. Lese-Adapter (wichtigste Aufgabe): Zeilen-Rechteck → PNG-Ausschnitt →
+OCR/VLM (MinimalreMarkableOCRPipeline, glm-ocr, qwen2.5vl) → Line.text
++ provenance.text_source + text_confidence. Tokens bleiben vorerst leer.
+2. Umkreisen-Adapter: map_to_circle_params plus Geometrie (Ellipse um das
+Ziel-Rechteck mit Abstand), im Stil von underline. Tests analog zu den
+underline-Tests.
+3. MCP-Hülle: FastMCP-Server mit read_page (rmscene + Lese-Adapter, sobald
+fertig) und annotate_page (underline, tick, circle). Upload und Dateien über
+den installierten SamMorrowDrums-MCP, nicht selbst bauen.
+Regeln:
+Kein Worker schreibt aufs Tablet. Nur du schreibst, im Integrationsschritt,
+nacheinander, auf ein Test-Notizbuch, über den Dateiweg mit budget-Backup.
+Keine evdev-Injektion.
+Nichts aus SchlangebeißtinSchwanz übernehmen, solange dort der Test „never
+overwrites ink“ rot ist.
+Jeder Worker liefert grüne Tests, bevor du mergst.
+Testsatz: Wähle 20 vorhandene Seiten aus meinen Tablet-Seiten, alle Inhaltsarten,
+und friere die Liste ein. Keine neuen Kalibrierungsblätter.
+Fertig, wenn: (a) read_page liefert für alle 20 Seiten ein gültiges CanonicalPage mit
+Zeilentext, (b) unterstreichen, abhaken und umkreisen erscheinen auf dem Test-
+Notizbuch an der richtigen Zeile, (c) derselbe Server funktioniert ohne Codeänderung
+in Claude Code und in Hermes.
+Zeitlimit: dieses Wochenende. Danach zeigst du mir den Stand, egal ob fertig.
+Am wichtigsten sind die zwei Regeln zum Vertrag und zum Tablet. Ohne sie ändern drei
+Agenten parallel dasselbe Modell und schreiben gleichzeitig auf dein Gerät. Genau so ist
+es beim letzten Schwarm schiefgegangen.
+okay ich schicke deinen Prompt gelich
+Neon arbtiet noch an der letzten task
+so spwant er subagnts
+macht er das gut?
+was ist die task
+wie ist der prompt
+~/…/Remarkable $/Users/samuelﬂeig/.local/bin/agent \ --workspace
+/Users/samuelﬂeig/Projects/01_WORK/Remarkable/atlas \ --model composer-
+2.5 --mode ask --print --output-format json \ "Goal: Kurz-Review von
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 30/35
+canonical_model.py und corpus/manifest.json gegen diese 7 Punkte: (1) 1
+Block pro Text-Region, (2) tokens=[] bei rmscene, (3) kein pattern im
+StrokeStyle, (4) pur zweiter Textblock abgelehnt, (5) Dateiweg Standard +
+Injektion nur explizit & ohne Farbe/Scroll, (6) Disk-Cache für ID-Stabilität, (7)
+Schicht Region mit 5 Typen, stroke_ids many-to-many, Metadaten-Regionen.
+Non-Goal: Keine Dateien anlegen oder ändern. Boundaries: NONE (nur lesen).
+DoD: Antworte kompakt als JSON {\"all_7_met\": true|false, \"gaps\": [...]}." \ >
+/Users/samuelﬂeig/.gemini/antigravity/brain/5cde7030-7ba9-47b9-94cf-
+addccd445e57/scratch/review_v2.json 2>&1 && \ python3 -c 'import json;
+d=json.load(open("/Users/samuelﬂeig/.gemini/antigravity/brain/5cde7030-
+7ba9-47b9-94cf-addccd445e57/scratch/review_v2.json")); print("composer
+session:", d.get("session_id"), "is_error:", d.get("is_error"));
+print(d.get("result",""))'
+Ja, im Großen macht er das gut.
+Was die Aufgabe ist: Ein zweites Modell (Composer) prüft nur lesend, ob Neon deine
+Antworten 1–6 und die neue Regionen-Schicht wirklich in canonical_model.py
+umgesetzt hat. Außerdem schaut es auf corpus/manifest.json, wahrscheinlich die
+Liste der eingefrorenen Testseiten.
+Was gut ist:
+--mode ask heißt: Der Prüfer kann nichts ändern.
+Ziel, Nicht-Ziel und Fertig-Kriterium sind klar getrennt.
+Ein anderes Modell prüft, Neon bewertet sich also nicht selbst.
+Das Ergebnis kommt als JSON in eine Datei und wird auf Fehler geprüft.
+Dass es corpus/manifest.json schon gibt, heißt: Der Testsatz ist offenbar schon
+eingefroren. Gut.
+Drei Schwächen:
+1. Kleiner Bug: 2>&1 schreibt auch Fehlermeldungen in die JSON-Datei. Gibt das
+Tool eine Warnung aus, scheitert json.load. Besser wäre 2> review_v2.err.
+2. „all_7_met: true“ ohne Belege. Der Prüfer kann ja sagen, ohne zu zeigen, wo im
+Code das steht. Besser wäre pro Punkt {met, beleg: "Datei:Zeile"}. Sonst ist
+das nur eine Bestätigung auf Zuruf.
+3. Lesen ist nicht Testen. Der Prüfer liest nur. Ob verify_canonical_model.py nach
+den Änderungen noch grün ist, muss Neon selbst laufen lassen.
+Wichtig für deinen nächsten Prompt: Neon hat den Vertrag schon erweitert (Regionen,
+Korpus). Schick meinen Prompt trotzdem. Schreib aber davor: „Vertrag und Korpus sind
+schon fertig. Starte direkt mit den drei Worker-Aufgaben.“ Sonst baut er es ein zweites
+Mal.
+Checking the review's structured output and error handling
+
+soo du musst mir wieder erklären
+er ist fertig mit der aufgabe bezpglich der Tools und Objekte und
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 31/35
+valisierung
+wie kannst du mir gelich seine antwrot erklären
+Schick mir einfach seine Antwort als Text oder Datei, so wie vorhin. Wenn sich
+canonical_model.py geändert hat, häng die neue Version mit an, dann kann ich
+Antwort und Code gegeneinander prüfen.
+So erkläre ich es dir dann, im selben Aufbau wie beim letzten Mal:
+1. Ein Satz vorweg: Ist es gut oder nicht?
+2. Was er gemacht hat, in einfachen Worten.
+3. Was wirklich geprüft ist und was nur behauptet wird.
+4. Was fehlt oder wo du entscheiden musst, jeweils mit meiner Empfehlung.
+5. Der nächste Prompt zum Reinkopieren.
+Wenn sich am Modell viel geändert hat, aktualisiere ich auch das klickbare Widget,
+damit du siehst, was neu dazugekommen ist, zum Beispiel die Regionen.
+Alle sechs Entscheidungen, di…
+Eingefügt · 56 Zeilen
+ja aber auch eine visusleireugn
+nicht von der liste
+sondern von objekt und model
+du checkst`
+Vorweg: Das ist ein starkes Ergebnis. Der Vertrag steht, und deine Fertig-Regel (20
+Seiten, keine Sonderfälle) ist erfüllt. Ich habe aber vier Punkte gefunden, einer davon ist
+wichtig, bevor irgendetwas gepusht wird.
+So sieht das Objektmodell jetzt aus:
+Drafting an SVG structural diagram of the object model
+
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 32/35
+Was er gemacht hat
+Neue Ebene ganz oben: die Region. Eine Seite besteht jetzt aus Regionen mit Typ.
+Jede Region ist nur eine Liste von Strich-IDs. Ein Strich darf in zwei Regionen
+gleichzeitig sein. Auf Seite 14 sind das 12 geteilte Striche, etwa eine Überschrift, die
+auch zum Koordinatensystem gehört.
+Die Zeilenstruktur sitzt jetzt in der Text-Region und nicht mehr direkt an der
+Seite. Damit ist Zeile → Wort kein Zwang für Mathe oder Graphen mehr.
+Ein Lader für alles:from_rm_file liest jede Seite auf demselben Weg.
+Deine Antworten 1–6 sind alle umgesetzt.
+Was wirklich geprüft ist und was nur behauptet wird
+✅  Geprüft: 20 von 20 Seiten lassen sich ohne Sonderfall einlesen, der underline-
+Vergleich passt exakt, und die Ablehnungen (pur, Injektion) greifen.
+⚠  Schwach geprüft, die ID-Stabilität: „Re-Read mit 100 % stabilen IDs“ heißt, er hat
+dieselbe Seite zweimal gelesen. Dass dabei dieselben IDs herauskommen, ist fast
+selbstverständlich. Der echte Test ist der aus dem ersten Lauf: Striche anhängen und
+dann neu lesen.
+Was fehlt oder wo du entscheiden musst
+1. Wichtig: Privatsphäre im Korpus. Laut deinen Projektnotizen ist remarkable-atlas
+ein öffentliches Repo. Im Korpus liegen Seite 15 „Anwendung auf bruegge“, deine
+Handschrift aus einem Kundenprojekt, und Seite 19 „VW-Logo“. Bevor irgendetwas
+gepusht wird: Kundenseiten raus aus dem Korpus, oder corpus/ in .gitignore.
+2. Mathe-Seiten haben 0 Zeilen. Auf den Seiten 05–12 kann man im Moment nichts
+gezielt unterstreichen oder abhaken, nur ganze Regionen. Das ist so gewollt, weil Mathe
+CanonicalPage
+geometry (paper_px) · has_text_block
+Region · text
+stroke_ids · origin
+TextRegionPayload
+Block
+Line
+Token (leer)
+Region · 4 andere Typen
+math · graph · koord. · skizze
+…RegionPayload
+Platzhalter, noch leer
+verweisen nur auf IDs
+strokes[] – die einzigen Fakten
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 33/35
+nur ein Platzhalter ist. Es bedeutet aber: Dein Tutor-Fall funktioniert damit noch nicht.
+Das kommt mit dem Mathe-Plugin.
+3. Die Regionstypen sind von Hand vergeben. Fast jede Seite hat genau eine Region,
+und ihr Typ steht im Manifest. Er wird nicht erkannt. Das passt zu deiner Regel
+(„Erkennung zählt nicht“), du solltest es nur wissen.
+4. Querformat (Seite 08). Er schreibt „OK“, aber ich sehe im Modell kein Feld für
+Drehung. Frag kurz nach, wie das gelöst ist.
+Der nächste Prompt
+Sehr gut. Vier Punkte vor dem Bau:
+1. remarkable-atlas ist öffentlich: Seite 15 (Brüggen, Kundenprojekt) und Seite
+19 aus dem Korpus entfernen und durch eigene Seiten ersetzen. Prüf alle 20 auf
+Kunden- oder Privatinhalte. Nichts pushen, bevor ich das bestätigt habe.
+2. ID-Stabilität echt testen: auf 3 Korpusseiten Striche anhängen, dann neu lesen.
+Alte IDs müssen gleich bleiben.
+3. Wie wird das Querformat auf Seite 08 dargestellt? Ein Satz plus die Code-Stelle.
+4. Dann Start der drei Worker-Aufgaben (Lese-Adapter, Umkreisen, MCP-Hülle)
+laut meinem vorigen Prompt. Vertrag und Korpus sind fertig, nicht neu bauen.
+Das WLAN am Tablet liegt weiter bei dir. Der Agent wartet darauf, bevor er den MCP-
+Server baut.
+Used tool: exit_plan_mode Ran…
+Eingefügt · 214 Zeilen
+Reviewing the logged results and updates.
+Das ist im Kern derselbe Bericht wie eben, nur mit einem Nachtrag. Es gibt drei neue
+Punkte, der Rest bleibt wie besprochen.
+Neu und gut:
+Die Befunde aus dem Composer-Review sind eingebaut, etwa höchstens ein
+Handschrift-Block pro Region, doppelte Strich-IDs werden entfernt, und die
+Dateiwege lehnen Live-Injektion ab.
+Tailscale war vor 43 Minuten online. Vorher war es 41 Tage weg. Irgendwas hast du
+also repariert, das Tablet schläft gerade nur. Weck es auf und häng es kurz ans
+Kabel, dann kann er WLAN und Tailscale einrichten.
+Die API-Fehler in der Mitte waren Netzwerk-Timeouts bei Google. Er hat danach
+normal weitergemacht, das ist kein Problem.
+Neu und zu beheben:
+Das Prüfskript liegt nicht im Repo. verify_corpus_20.py liegt im Scratch-Ordner
+von Gemini (~/.gemini/antigravity/brain/...). Wenn die Session weg ist, ist
+auch dein Beweis weg. Es gehört nach atlas/tests/.
+Weiter offen, mein Prompt von eben gilt unverändert:
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 34/35
+Seite 15 „bruegge“ liegt immer noch im Korpus. Der ist laut git status noch nicht
+committet, also ist noch nichts passiert. Vor dem ersten Push muss er aber raus.
+Die ID-Stabilität ist weiter nur mit „dieselbe Seite nochmal lesen“ getestet.
+Die Frage zum Querformat ist noch nicht beantwortet.
+Schick also den Prompt von vorhin und ergänze einen Punkt:
+5. Verschiebe verify_corpus_20.py und freeze_corpus_20.py aus dem
+Scratch-Ordner nach atlas/tests/, damit die Prüfung mit dem Repo lebt.
+Danach weckst du das Tablet auf und steckst kurz das Kabel ein.
+18.12.26, 19:21 MCP-Plugin für reMarkable - Claude
+https://claude.ai/chat/5a9a7b11-c490-3ab4-a492-8e94266883a9 35/35
