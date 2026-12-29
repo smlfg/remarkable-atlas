@@ -91,3 +91,10 @@ Jeder Worker-Brief muss genau diese **7 Felder** enthalten. Fehlt ein Feld, ist 
 ```bash
 git config core.hooksPath .githooks
 ```
+
+## 9. Session-Ablage (verbindlich)
+
+- **`atlas` ist kein Session-Archiv.** Vollständige Session-Transkripte, Rohchats und Session-Berichte gehören ausschließlich in das private Dataset-Repo `remarkable-eval-sessions` (`../remarkable-eval-sessions`), nicht in `atlas` oder das Produkt-Repo.
+- **Ablage ohne Rückfrage:** Am Ende jeder Session mit verwertbarem Protokoll legt der Agent Rohprotokoll (redigiert, gzip) und ggf. Bericht unter `protokolle/<quelle>/` in `remarkable-eval-sessions` ab, committet und pusht die eigenen Dateien direkt auf `master`. Details: `../AGENTS.md` §6 und `../remarkable-eval-sessions/AGENTS.md`.
+- **Grenze:** In `atlas` bleiben Verträge, Specs, Architektur-/Bestandsdoku und projektbezogene technische Befunde. Keine Session-Transkripte, Rohchats oder Session-Berichte.
+- **Falsch abgelegt:** Solche Dateien werden hier per Revert entfernt (kein Force-Push, keine History-Rewrites) und nach `remarkable-eval-sessions` verschoben.
